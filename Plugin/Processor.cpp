@@ -1,8 +1,9 @@
 #include "Processor.h"
-#include "Editor.h"
 #include <cmath>
 
 using namespace juce;
+
+static_assert (lunar::kPanelParams == lunar::kNumParams && lunar::kPanelPlates == lunar::kPlates && lunar::kPanelDrones == lunar::kDrones);
 
 namespace {
 
@@ -53,7 +54,12 @@ Processor::Processor()
     : AudioProcessor (BusesProperties().withOutput ("Output", AudioChannelSet::stereo(), true)),
       state (*this, nullptr, "LUNAR", layout())
 {
-    for (const auto& s : lunar::specs()) raw[(size_t) s.index] = state.getRawParameterValue (s.id);
+    for (const auto& s : lunar::specs())
+    {
+        raw[(size_t) s.index] = state.getRawParameterValue (s.id);
+        params[(size_t) s.index] = state.getParameter (s.id);
+    }
+    for (auto& t : turns) t = -1.f;
     runs = state.getRawParameterValue ("run");
 }
 
@@ -67,6 +73,7 @@ void Processor::prepareToPlay (double sampleRate, int)
     engine = std::make_unique<lunar::Engine>();
     engine->prepare (sampleRate);
     for (int i = 0; i < lunar::kPlates; ++i) { held[i] = 0; latched[i] = down[i] = false; }
+    panelBend = 0;   // a plate or a bend held on the panel comes back with the new engine
     pending = Jump;
 }
 
@@ -97,9 +104,51 @@ void Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& messages)
         e.pad (i, pads[i].load (std::memory_order_relaxed));
     }
 
+    readPanel();
     midi (messages);
     e.process (buffer.getWritePointer (0), buffer.getWritePointer (1), buffer.getNumSamples());
+    show();
     for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, buffer.getNumSamples());
+}
+
+// A plate sounds while a note, a latch or the panel holds it
+void Processor::sync (int i, bool retrigger)
+{
+    const bool want = held[i] > 0 || latched[i] || panelKeys[i] > 0;
+    if (want != down[i] || (want && retrigger)) engine->key (i, want, press[i]);
+    down[i] = want;
+}
+
+void Processor::readPanel()
+{
+    auto& e = *engine;
+    // The panel lets its held plates go when HOLD NOTES ends; this does it while its window is closed
+    const bool hold = e.target[lunar::HOLD_NOTES] > .5f;
+    if (holding && ! hold) for (auto& k : keys) k = 0.f;
+    holding = hold;
+
+    for (int i = 0; i < lunar::kDrones; ++i)
+        if (const float angle = turns[i].exchange (-1.f); angle >= 0) e.turn (i, angle);
+    for (int i = 0; i < lunar::kPlates; ++i)
+        if (const float now = keys[i].load (std::memory_order_relaxed); now != panelKeys[i])
+        {
+            panelKeys[i] = now;
+            if (now > 0) press[i] = now;
+            sync (i, now > 0);
+        }
+    if (const float now = bends.load (std::memory_order_relaxed); now != panelBend) e.bend (panelBend = now);
+}
+
+// Two peaks, then the angle, light and level of each drone
+void Processor::show()
+{
+    auto& e = *engine;
+    for (size_t i = 0; i < 2; ++i) { display[i] = jmax (display[i].load(), e.peak[i]); e.peak[i] = 0; }
+    for (size_t i = 0; i < lunar::kDrones; ++i)
+    {
+        const auto& d = e.drones[i];
+        display[2 + i] = d.angle; display[8 + i] = d.light; display[14 + i] = d.amp;
+    }
 }
 
 // Temporary until the MIDI design of step 3: each note plays the plate of its pitch class
@@ -108,12 +157,6 @@ void Processor::midi (const MidiBuffer& messages)
     auto& e = *engine;
     const bool hold = e.target[lunar::HOLD_NOTES] > .5f;
     if (! hold) for (auto& l : latched) l = false;
-    const auto sync = [&] (int i, bool retrigger)
-    {
-        const bool want = held[i] > 0 || latched[i];
-        if (want != down[i] || (want && retrigger)) e.key (i, want, press[i]);
-        down[i] = want;
-    };
     for (const auto meta : messages)
     {
         const auto m = meta.getMessage();
@@ -177,6 +220,44 @@ void Processor::setStateInformation (const void* data, int size)
     pending = Jump;
 }
 
-AudioProcessorEditor* Processor::createEditor() { return new Editor (*this); }
+//--- The panel. `program` is its preset: it was already saved with the state
+AudioProcessorEditor* Processor::createEditor()
+{
+    panel.preset = program.load();
+    if (getValue (lunar::HOLD_NOTES) < .5f) panel.latched = 0;
+    return new lunar::WebEditor (*this, *this);
+}
+
+// Slots the engine leaves unused have no parameter and stay at zero
+float Processor::getValue (int i) const { const auto* v = raw[(size_t) i]; return v != nullptr ? v->load() : 0.f; }
+void Processor::beginGesture (int i) { if (auto* p = params[(size_t) i]) p->beginChangeGesture(); }
+void Processor::setValue (int i, float v) { if (auto* p = params[(size_t) i]) p->setValueNotifyingHost (p->convertTo0to1 (v)); }
+void Processor::endGesture (int i) { if (auto* p = params[(size_t) i]) p->endChangeGesture(); }
+
+void Processor::loadValues (const std::vector<float>& values, bool place)
+{
+    const bool other = program.exchange (panel.preset) != panel.preset;
+    for (int i = 0; i < lunar::kNumParams; ++i)
+        if (params[(size_t) i] != nullptr && std::abs (getValue (i) - values[(size_t) i]) > 1e-6f)
+        {
+            beginGesture (i); setValue (i, values[(size_t) i]); endGesture (i);
+        }
+    if (place) pending = Glide;
+    if (other) updateHostDisplay (ChangeDetails().withProgramChanged (true));
+}
+
+void Processor::run (bool on)
+{
+    auto* p = state.getParameter ("run");
+    p->beginChangeGesture(); p->setValueNotifyingHost (on ? 1.f : 0.f); p->endChangeGesture();
+}
+
+std::array<float, 20> Processor::getDisplay()
+{
+    panel.preset = program.load();   // the host may have changed it
+    std::array<float, 20> out;
+    for (size_t i = 0; i < out.size(); ++i) out[i] = i < 2 ? display[i].exchange (0) : display[i].load();
+    return out;
+}
 
 AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new Processor(); }

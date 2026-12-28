@@ -1,0 +1,51 @@
+/* Where things go. Colours, type, textures and shadows live in design/, so a new finish never touches this file. */
+body{margin:0;min-height:100vh;overflow-x:clip;-webkit-text-size-adjust:100%}
+#root{container-type:inline-size;max-width:1400px;margin:auto}
+/* In the plugin the panel scales with the window */
+.plugin body{user-select:none;-webkit-user-select:none}.fitted,.fitted body{overflow:hidden}.fitted #root{max-width:none;container-type:normal}.fitted #shell{container-type:inline-size;transform-origin:0 0}
+#split{display:grid;grid-template-columns:minmax(0,41fr) minmax(0,56fr);gap:12px;margin:12px 16px 0}
+#split>.gd-screen{display:flex;flex-direction:column;gap:8px}
+#about{font:var(--gd-value);min-height:2.6em;align-self:flex-start;padding-inline:0}
+#map{flex:1;min-height:0;max-height:560px;margin:auto;touch-action:pan-y;overflow:visible}
+#map .h{cursor:grab;touch-action:none;outline:none}#map .hit{fill:#0000;stroke:none}#map .h:focus-visible .hit{stroke:var(--lit);stroke-width:2}
+#map .f{fill:color-mix(in srgb,var(--screen-ink) calc(var(--sun)*100%),var(--screen))}
+/* One ink: a drone is either lit or not */
+[data-theme=halftone] #map .f{fill:var(--screen)}[data-theme=halftone] #map .bright .f{fill:var(--screen-ink)}
+#map .body.off .f{fill:var(--screen);stroke-dasharray:3 4}
+#map .body text{fill:var(--screen-ink)}#map .body.bright text{fill:var(--screen)}
+#core{cursor:pointer!important}#core .ic{fill:var(--screen)}
+#title{min-height:21px}
+
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+#side>.tools>.gd-seg{margin-right:auto}
+#controls{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+#controls .wide{grid-column:span 2}
+.gd-section{padding-block:6px 4px}.gd-section .head h3{flex:1;min-width:0}.gd-section .grid{margin-top:6px;gap:8px 4px}.gd-section .head+.grid{margin-top:5px}
+.gd-section .head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:var(--cap)}
+.gd-section .gd-select{display:flex;margin-top:10px}
+.gd-section .row{margin-top:10px;gap:8px}
+.cell{width:100%;display:flex;flex-direction:column;align-items:center;gap:8px}.cell .gd-button{width:100%;padding:0}
+.gd-knob.s{min-width:0}
+
+#play{display:grid;grid-template-columns:240px minmax(0,1fr);gap:0 16px;padding:12px 16px}
+#play>.gd-button{margin-bottom:12px;width:100%}#play .tools{order:1}#pads{order:2}#plates{order:3}
+#pads{--n:3;touch-action:none}#plates{--n:12;touch-action:none;height:98px}
+#pads .gd-plate{min-height:46px;padding:0 2px;touch-action:none}#plates .gd-plate{touch-action:none}
+#plates .off{opacity:.45;box-shadow:none}
+#play .gd-bend{flex:1 1 240px}#play .gd-bend span{position:absolute;right:14px;top:14px;color:inherit;pointer-events:none}
+#status{position:fixed;left:16px;bottom:16px;margin:0;padding:8px 12px;background:var(--ink);color:var(--chassis);z-index:3}#status:empty{display:none}
+.gd-info{max-height:calc(100vh - 32px);overflow:auto}.gd-info p+p{margin-top:10px}
+
+@container(max-width:999px){
+  #split{grid-template-columns:minmax(0,1fr)}#map{width:100%;max-width:520px}#about{min-height:0}
+  #play{grid-template-columns:minmax(0,1fr)}#play .tools{order:3}#plates{order:4;--n:6;height:auto}#plates .gd-plate{min-height:84px}#pads{--n:6;margin-bottom:12px}#pads .gd-plate{min-height:56px}
+}
+@container(max-width:640px){
+  .gd-header{height:auto;flex-wrap:wrap;padding:0 16px 12px 0;gap:12px}.gd-header .preset{order:4;flex:1 1 100%;margin-left:16px}.gd-header .gd-select{flex:1}
+  #controls{grid-template-columns:minmax(0,1fr)}#controls .wide{grid-column:auto}
+  .gd-section .grid{--n:3!important}.gd-section .grid.five{--n:5!important}.five .dial{width:48px;height:48px}
+  .gd-section{padding-inline:10px}#tabs{display:flex;flex:1 1 100%}#tabs .gd-button{flex:1 1 auto;padding-inline:4px}.gd-section .head+.grid{margin-top:8px}
+}
+@media(max-width:640px){
+  .gd-info[open]{grid-template-columns:64px minmax(0,1fr)}.gd-info .gd-mark{width:64px;height:64px}
+}
