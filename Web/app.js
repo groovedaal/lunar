@@ -228,7 +228,7 @@ async function press(id, kind, i, v = .7) {
   await start().catch(e => { console.error(e); $('status').textContent = 'Sound could not start in this browser.'; }); sync(v);
 }
 function lift(id) { if (touching.delete(id)) sync(); }
-function releaseAll() { touching.clear(); latched.clear(); sync(); if (bend && !flag('bendStays')) setBend(0); }
+function releaseAll() { touching.clear(); latched.clear(); sync(); if (host) emit({ t: 'release' }); if (bend && !flag('bendStays')) setBend(0); }
 const under = e => { const b = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-plate],[data-pad]'); if (!b) return null; const r = b.getBoundingClientRect(); return { kind: b.dataset.pad ? 'pad' : 'plate', i: +(b.dataset.pad ?? b.dataset.plate), v: clamp(.1 + (e.clientY - r.top) / r.height * .95, .1, 1) }; };
 for (const box of [pads, plates]) {
   box.onpointerdown = e => { const u = under(e); if (!u || e.button) return; e.preventDefault(); box.setPointerCapture(e.pointerId); press(e.pointerId, u.kind, u.i, u.v); };

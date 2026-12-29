@@ -1,7 +1,7 @@
 # Lunar as VST3, AU and standalone app. JUCE is downloaded on the first configure.
 cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Oldest macOS supported")
-project(Lunar VERSION 0.3.1 LANGUAGES C CXX)
+project(Lunar VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -33,7 +33,6 @@ juce_add_plugin(Lunar
 
 target_sources(Lunar PRIVATE
     Plugin/Processor.cpp
-    Plugin/Editor.cpp
     Plugin/Params.cpp)
 
 target_include_directories(Lunar PRIVATE Source Plugin)
@@ -53,3 +52,14 @@ target_link_libraries(Lunar
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
+
+# Checks on the plugin without a host: Tests/plugin.sh
+option(LUNAR_TESTS "Build the tests" OFF)
+if(LUNAR_TESTS)
+    juce_add_console_app(LunarTests PRODUCT_NAME LunarTests NEEDS_WEB_BROWSER TRUE)
+    target_sources(LunarTests PRIVATE Tests/plugin.cpp Plugin/Processor.cpp Plugin/Params.cpp)
+    target_include_directories(LunarTests PRIVATE Source Plugin)
+    lunar_add_panel(LunarTests)
+    target_compile_definitions(LunarTests PRIVATE JUCE_USE_CURL=0 JucePlugin_Name="Lunar" JucePlugin_VersionString="${PROJECT_VERSION}")
+    target_link_libraries(LunarTests PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+endif()

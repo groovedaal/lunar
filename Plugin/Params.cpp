@@ -32,16 +32,16 @@ std::vector<Spec> makeSpecs()
     add (s, LIGHT, "light", "LIGHT", "LIGHT", 0, 1, 0, Unit::Degrees);
     add (s, DRIFT, "drift", "DRIFT", "DRIFT", 0, 1, .4f);
     add (s, CUT_L, "cut_l", "LEFT CUTOFF", "CUTOFF", 0, 1, .6f, Unit::Hertz);
-    add (s, RES_L, "res_l", "LEFT RESONANCE", "RESONANCE", 0, 1, .2f);
+    add (s, RES_L, "res_l", "LEFT RESO", "RESONANCE", 0, 1, .2f);
     add (s, MODE_L, "mode_l", "LEFT FILTER", "MODE", 0, 1, 0, Unit::Choice, modes);
     add (s, CUT_R, "cut_r", "RIGHT CUTOFF", "CUTOFF", 0, 1, .6f, Unit::Hertz);
-    add (s, RES_R, "res_r", "RIGHT RESONANCE", "RESONANCE", 0, 1, .2f);
+    add (s, RES_R, "res_r", "RIGHT RESO", "RESONANCE", 0, 1, .2f);
     add (s, MODE_R, "mode_r", "RIGHT FILTER", "MODE", 0, 1, 0, Unit::Choice, modes);
     add (s, SWEEP, "sweep", "FILTER WANDER", "WANDER", 0, 1, .3f);
     add (s, SWEEP_TIME, "sweep_time", "WANDER EVERY", "EVERY", 1, 180, 25, U);
     add (s, DRIVE, "drive", "DRIVE", "DRIVE", 0, 1, .2f);
-    add (s, DRIVE_MIX, "drive_mix", "DRIVE BLEND", "BLEND", 0, 1, .3f);
-    add (s, SPACE, "space", "SPACE", "AMOUNT", 0, 1, .4f);
+    add (s, DRIVE_MIX, "drive_mix", "DRIVE MIX", "BLEND", 0, 1, .3f);
+    add (s, SPACE, "space", "SPACE MIX", "AMOUNT", 0, 1, .4f);
     add (s, DECAY, "decay", "SPACE DECAY", "DECAY", .5f, 90, 12, U);
     add (s, SHIMMER, "shimmer", "SHIMMER", "SHIMMER", 0, 1, 0);
     add (s, SPACE_TONE, "space_tone", "SPACE TONE", "TONE", 0, 1, .5f);
@@ -213,6 +213,31 @@ std::string print (const char* f, double x) { char b[48]; std::snprintf (b, size
 } // namespace
 
 const std::vector<Spec>& specs() { static const auto s = makeSpecs(); return s; }
+
+const std::vector<int>& hostOrder()
+{
+    static const auto order = []
+    {
+        std::vector<int> o { LIGHT, DEPTH, PERIOD, KEY_LEVEL, DRIVE_MIX, SPACE, GAIN,          // playing, after RUN
+                             CUT_L, RES_L, CUT_R, RES_R, DRIVE, DECAY, SHIMMER, SPACE_TONE };   // effects
+        for (int i = 0; i < kDrones; ++i)                                                       // one page for each drone
+        {
+            const int b = kDroneBase + i * kDroneParams;
+            for (int k : { ON, LEVEL, TONE, NOTE }) o.push_back (b + k);
+            if (i < kSwarms) for (int k : { TENSION, SPREAD, LIGHT_LEVEL, SPEED }) o.push_back (b + k);
+            else for (int k : { RATE, FM, AM, STEPS }) o.push_back (b + k);
+        }
+        o.resize ((size_t) kHostLimit - 1);   // the last one, RANDOM of drone F, does not fit
+        return o;
+    }();
+    return order;
+}
+
+float fit (const Spec& d, float v)
+{
+    v = clamp (v, d.min, d.max);
+    return d.unit == Unit::Switch || d.unit == Unit::Choice || d.unit == Unit::Octave ? std::round (v) : v;
+}
 
 const std::vector<Preset>& presets()
 {

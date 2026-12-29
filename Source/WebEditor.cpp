@@ -130,6 +130,7 @@ void WebEditor::receive (const juce::var& m)
     else if (type == "pad" && inRange (i, kPanelDrones))  { padsDown = on ? padsDown | 1u << i : padsDown & ~(1u << i); host.pad (i, on); }
     else if (type == "key" && inRange (i, kPanelPlates))  { keysDown = on ? keysDown | 1u << i : keysDown & ~(1u << i); host.key (i, on, m.hasProperty ("v") ? v : 0.7f); }
     else if (type == "latched") host.panel.latched = (uint32_t) (int) m["mask"];
+    else if (type == "release") host.release();
     else if (type == "bend")    { host.panel.bend = v; host.bend (v); }
     else if (type == "profile") juce::URL ("https://github.com/groovedaal").launchInDefaultBrowser();   // a link would replace the panel
     else if (type == "run")     { host.run (on); seenRunning = on; }

@@ -44,7 +44,7 @@ const SECTION_HELP = {
 const BUTTON_HELP = {
   prev: 'Previous preset.', next: 'Next preset.', preset: 'Complete sounds to start from.', go: 'Starts the drones and their orbits. Press again to stop: each one fades out at its own pace.', core: 'Starts or stops the drones.', meter: 'How loud the left and right sides are.', info: 'Version and credits.',
   undo: 'Takes back the last change.', reset: 'Returns to the original preset.', copy: 'Copies all the settings as text, to keep or share them.', scale: 'Ready-made tunings. Choosing one changes the pitch of the twelve plates.',
-  octDown: 'Moves the plates one octave down.', octUp: 'Moves the plates one octave up.', release: 'Stops the notes held on this panel.', bend: 'Drag to the sides to bend the pitch. What it moves is on the KEYBOARD page.',
+  octDown: 'Moves the plates one octave down.', octUp: 'Moves the plates one octave up.', release: 'Stops every held note, played here or on a MIDI keyboard.', bend: 'Drag to the sides to bend the pitch. What it moves is on the KEYBOARD page.',
   sun: 'The light. Drag it around the rim: drones change as they pass through it.', swarmBody: 'A swarm: five oscillators together. Tap to edit it, or drag it along its orbit.', machineBody: 'A machine: a rough voice driven by a clock. Tap to edit it, or drag it along its orbit.',
   pad: 'Plays or switches this drone and shows its controls. Also on the keys 1 to 6.', plate: 'Plays a note. The lower you touch, the louder and brighter. Also on the keys Q to ].'
 };

@@ -1,5 +1,7 @@
 #include "Processor.h"
+#include <algorithm>
 #include <cmath>
+#include <utility>
 
 using namespace juce;
 
@@ -12,9 +14,12 @@ AudioProcessorValueTreeState::ParameterLayout layout()
     AudioProcessorValueTreeState::ParameterLayout out;
     out.add (std::make_unique<AudioParameterBool> (ParameterID { "run", 1 }, "RUN", false));
     const auto& init = lunar::presets().front().values;   // a new instance opens on the first preset
-    for (const auto& s : lunar::specs())
+    int place = 1;
+    for (const int index : lunar::hostOrder())
     {
-        const lunar::Spec* spec = &s; const ParameterID id { s.id, 1 }; const float def = init[(size_t) s.index];
+        const auto& s = *std::find_if (lunar::specs().begin(), lunar::specs().end(), [index] (const auto& q) { return q.index == index; });
+        const lunar::Spec* spec = &s; const ParameterID id { s.id, ++place };   // Audio Units sort by this number
+        const float def = init[(size_t) s.index];
         switch (s.unit)
         {
             case lunar::Unit::Switch:
@@ -56,8 +61,10 @@ Processor::Processor()
 {
     for (const auto& s : lunar::specs())
     {
-        raw[(size_t) s.index] = state.getRawParameterValue (s.id);
-        params[(size_t) s.index] = state.getParameter (s.id);
+        const auto i = (size_t) s.index;
+        inner[i] = lunar::presets().front().values[i];
+        params[i] = state.getParameter (s.id);
+        raw[i] = params[i] != nullptr ? state.getRawParameterValue (s.id) : &inner[i];
     }
     for (auto& t : turns) t = -1.f;
     runs = state.getRawParameterValue ("run");
@@ -91,6 +98,7 @@ void Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& messages)
     read();
     const bool running = runs->load (std::memory_order_relaxed) > .5f;
     e.run (running);
+    if (std::exchange (wasRunning, running) && ! running) releasing = true;   // stopping lets held notes go, from the panel or by automation
 
     // A new patch glides in while the orbits run and jumps when they are still; a restored session always jumps
     const auto load = pending.exchange (None);
@@ -157,6 +165,7 @@ void Processor::midi (const MidiBuffer& messages)
     auto& e = *engine;
     const bool hold = e.target[lunar::HOLD_NOTES] > .5f;
     if (! hold) for (auto& l : latched) l = false;
+    if (releasing.exchange (false)) for (int i = 0; i < lunar::kPlates; ++i) { held[i] = 0; latched[i] = false; }
     for (const auto meta : messages)
     {
         const auto m = meta.getMessage();
@@ -199,7 +208,7 @@ void Processor::load (int index)
     program = index;
     const auto& v = lunar::presets()[(size_t) index].values;
     for (const auto& s : lunar::specs())
-        if (auto* p = state.getParameter (s.id)) p->setValueNotifyingHost (p->convertTo0to1 (v[(size_t) s.index]));
+        setValue (s.index, v[(size_t) s.index]);
     pending = Glide;
     updateHostDisplay (ChangeDetails().withProgramChanged (true));
 }
@@ -207,6 +216,13 @@ void Processor::load (int index)
 void Processor::getStateInformation (MemoryBlock& out)
 {
     auto tree = state.copyState();
+    for (const auto& s : lunar::specs())   // written like the host's parameters, so one can change sides without breaking a set
+        if (params[(size_t) s.index] == nullptr)
+        {
+            auto child = tree.getChildWithProperty ("id", String (s.id));
+            if (! child.isValid()) { child = ValueTree ("PARAM"); child.setProperty ("id", String (s.id), nullptr); tree.appendChild (child, nullptr); }
+            child.setProperty ("value", getValue (s.index), nullptr);
+        }
     tree.setProperty ("program", program.load(), nullptr);
     tree.setProperty ("version", JucePlugin_VersionString, nullptr);
     if (auto xml = tree.createXml()) copyXmlToBinary (*xml, out);
@@ -219,6 +235,9 @@ void Processor::setStateInformation (const void* data, int size)
     const auto tree = ValueTree::fromXml (*xml);
     program = jlimit (0, getNumPrograms() - 1, (int) tree.getProperty ("program", 0));
     state.replaceState (tree);
+    for (const auto& s : lunar::specs())
+        if (const auto i = (size_t) s.index; params[i] == nullptr)
+            inner[i] = lunar::fit (s, (float) tree.getChildWithProperty ("id", String (s.id)).getProperty ("value", lunar::presets().front().values[i]));
     pending = Jump;
 }
 
@@ -233,14 +252,20 @@ AudioProcessorEditor* Processor::createEditor()
 // Slots the engine leaves unused have no parameter and stay at zero
 float Processor::getValue (int i) const { const auto* v = raw[(size_t) i]; return v != nullptr ? v->load() : 0.f; }
 void Processor::beginGesture (int i) { if (auto* p = params[(size_t) i]) p->beginChangeGesture(); }
-void Processor::setValue (int i, float v) { if (auto* p = params[(size_t) i]) p->setValueNotifyingHost (p->convertTo0to1 (v)); }
+void Processor::setValue (int i, float v)
+{
+    if (auto* p = params[(size_t) i]) return p->setValueNotifyingHost (p->convertTo0to1 (v));
+    for (const auto& s : lunar::specs())
+        if (s.index == i && inner[(size_t) i].exchange (lunar::fit (s, v)) != lunar::fit (s, v))
+            updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));   // the set has something to save
+}
 void Processor::endGesture (int i) { if (auto* p = params[(size_t) i]) p->endChangeGesture(); }
 
 void Processor::loadValues (const std::vector<float>& values, bool place)
 {
     const bool other = program.exchange (panel.preset) != panel.preset;
     for (int i = 0; i < lunar::kNumParams; ++i)
-        if (params[(size_t) i] != nullptr && std::abs (getValue (i) - values[(size_t) i]) > 1e-6f)
+        if (raw[(size_t) i] != nullptr && std::abs (getValue (i) - values[(size_t) i]) > 1e-6f)
         {
             beginGesture (i); setValue (i, values[(size_t) i]); endGesture (i);
         }

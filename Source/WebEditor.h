@@ -41,6 +41,9 @@ public:
     virtual void run (bool on) = 0;
     virtual bool isRunning() const = 0;
 
+    // RELEASE ALL and STOP: also let go of the notes held by MIDI
+    virtual void release() {}
+
     // Plates held by MIDI, one bit each, so that the panel can light them
     virtual uint32_t getMidiPlates() const { return 0; }
 

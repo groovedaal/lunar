@@ -50,6 +50,7 @@ public:
     void bend (float amount) override { bends = amount; }
     void run (bool on) override;
     bool isRunning() const override { return runs->load() > .5f; }
+    void release() override { releasing = true; }
     uint32_t getMidiPlates() const override { return midiPlates; }
     std::array<float, 20> getDisplay() override;
 
@@ -59,15 +60,17 @@ public:
 private:
     enum Load { None, Glide, Jump };
     std::unique_ptr<lunar::Engine> engine;
-    std::array<std::atomic<float>*, lunar::kNumParams> raw {};   // null for slots the engine leaves unused
-    std::array<juce::RangedAudioParameter*, lunar::kNumParams> params {};   // the same slots
+    std::array<std::atomic<float>, lunar::kNumParams> inner {};   // values the host does not see
+    std::array<std::atomic<float>*, lunar::kNumParams> raw {};   // the host's value or the inner one; null for slots the engine leaves unused
+    std::array<juce::RangedAudioParameter*, lunar::kNumParams> params {};   // null when the host does not see it
     std::atomic<float>* runs = nullptr;
     std::atomic<int> program { 0 }, pending { Jump };
     std::atomic<float> turns[lunar::kDrones], keys[lunar::kPlates] {}, bends { 0 };   // from the panel: angle or -1, press or 0, bend
     std::array<std::atomic<float>, 20> display {};
     std::atomic<uint32_t> midiPlates { 0 };
+    std::atomic<bool> releasing { false };   // let every MIDI note go at the next block
     float phase[lunar::kDrones] {}, press[lunar::kPlates] {}, panelKeys[lunar::kPlates] {}, panelBend = 0;
-    bool holding = false;
+    bool holding = false, wasRunning = false;
     int held[lunar::kPlates] {};
     bool latched[lunar::kPlates] {}, down[lunar::kPlates] {};
 
