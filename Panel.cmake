@@ -6,7 +6,7 @@ set(LUNAR_PANEL_DIR ${CMAKE_CURRENT_LIST_DIR})
 function(lunar_add_panel target)
     set(web ${LUNAR_PANEL_DIR}/Web)
     juce_add_binary_data(LunarPanelData HEADER_NAME LunarPanelData.h NAMESPACE LunarPanelData SOURCES
-        ${web}/index.html ${web}/layout.css ${web}/app.js ${web}/presets.js
+        ${web}/index.html ${web}/layout.css ${web}/app.js ${web}/presets.js ${web}/help.js
         ${web}/design/fonts.css ${web}/design/tokens.css ${web}/design/material.css ${web}/design/material.js)
     set_target_properties(LunarPanelData PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_sources(${target} PRIVATE ${LUNAR_PANEL_DIR}/Source/WebEditor.cpp)

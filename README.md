@@ -10,4 +10,5 @@ Six drones circle a centre at different speeds. A light shines from one side, an
 - `Web/presets.js`: parameters and presets.
 - `Web/design/`: a copy of the shared design system, made by `Tools/sync-design.js`.
 - `Plugin/`, `CMakeLists.txt`: the plugin. `Source/WebEditor.*` and `Panel.cmake` show the page in `Web/` inside its window.
-- `Tests/`: `node checks.js` for robustness, `node render.js <folder> <seconds>` to render every preset.
+- `Web/help.js`: the text that explains each control.
+- `Tests/`: `swift page.swift` checks the interface on macOS, `node checks.js` for robustness, `node render.js <folder> <seconds>` to render every preset.

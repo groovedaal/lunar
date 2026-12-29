@@ -63,6 +63,20 @@ function dotText(text) {
   const t = document.createElement('template'); t.innerHTML = `<svg class="gd-dots" width="${w * 3}" height="21" viewBox="0 0 ${w} 7" role="img"><path class="off" d="${off}"/><path class="on" d="${on}"/></svg>`; t.content.firstChild.setAttribute('aria-label', text); return t.content.firstChild;
 }
 
+//--- Help: a sentence for each control, after a moment of pointing at it. The small i of a section answers at once, also to touch
+const tip = document.createElement('div'); tip.id = 'tip'; tip.setAttribute('role', 'tooltip'); tip.hidden = true; document.body.append(tip);
+const TEXT = new Map([[GLOBAL, HELP.global], [SWARM, HELP.drone], [MACHINE, HELP.drone], [KEYS, HELP.keys]].flatMap(([set, texts]) => Object.entries(set).map(([k, d]) => [d, texts[k]])));
+let tipFor = null, tipTimer;
+const explain = (e, text) => { if (text) { e.dataset.help = text; e.setAttribute('aria-description', text); } return e; };
+const hideTip = () => { clearTimeout(tipTimer); tip.hidden = true; tipFor = null; };
+function showTip(e) {
+  if (!e.isConnected) return; tip.textContent = e.dataset.help; tip.hidden = false; const r = e.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px'; tip.style.top = (r.top - h - 8 >= 8 ? r.top - h - 8 : Math.min(innerHeight - h - 8, r.bottom + 8)) + 'px';
+}
+addEventListener('pointerover', e => { if (e.pointerType === 'touch') return; const t = e.target.closest?.('[data-help]') ?? null; if (t === tipFor) return; hideTip(); tipFor = t; if (t && !e.buttons) tipTimer = setTimeout(showTip, t.matches('.why') ? 0 : 500, t); });
+addEventListener('pointerdown', e => { if (!e.target.closest?.('.why')) { const t = tipFor; hideTip(); tipFor = t; } }, true);
+document.documentElement.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') hideTip(); }); addEventListener('blur', hideTip); addEventListener('scroll', hideTip, true); addEventListener('keydown', hideTip);
+
 //--- Knobs
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 function fmt(d, v) {
@@ -88,45 +102,46 @@ function knob(d, i, name = d[1], size = 'm') {
   k.onpointermove = e => { if (y === undefined || e.clientY === y) return; if (!moved) { moved = true; remember(); gesture(i, true); } x0 = clamp(x0 + (y - e.clientY) / (e.shiftKey ? 4000 : 220), 0, 1); y = e.clientY; put(from01(d, x0)); };
   k.onpointerup = k.onpointercancel = () => { if (y !== undefined && moved) gesture(i, false); y = undefined; k.classList.remove('held'); }; k.ondblclick = () => { remember(); put(original()[i]); };
   k.onkeydown = e => { const s = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10 }[e.key]; if (!s) return; e.preventDefault(); remember(); const f = e.shiftKey ? .1 : 1; put(d[5] === 'st' || d[5] === 'note' ? clamp(patch[i] + s * (e.shiftKey ? .01 : 1), d[2], d[3]) : from01(d, to01(d, patch[i]) + s * .01 * f)); };
-  paint(); return k;
+  paint(); return explain(k, TEXT.get(d));
 }
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const cap = (label, on) => { const b = el('button', 'gd-button'); b.type = 'button'; b.append(el('span', '', label)); if (on !== undefined) b.ariaPressed = on; return b; };
-function toggleCap(i, labels, name, id, after) { const on = patch[i] > .5, b = cap(labels[on ? 1 : 0], on); show = () => { const v = patch[i] > .5; b.ariaPressed = v; b.firstChild.textContent = labels[v ? 1 : 0]; }; b.id = id; b.ariaLabel = name; b.onclick = () => { remember(); const v = patch[i] > .5 ? 0 : 1; setValue(i, v); show(); after?.(v); }; live.set(i, show); return b; }
-function choice(d, i, id) { const w = el('label', 'gd-select'), s = el('select'); s.id = id; s.ariaLabel = d[1]; d[5].forEach((t, n) => s.add(new Option(t, n))); s.value = Math.round(patch[i]); s.onchange = () => { remember(); setValue(i, +s.value); }; live.set(i, () => { s.value = Math.round(patch[i]); }); w.append(s); return w; }
-function section(title, columns, items, { wide, head, extra = [], five } = {}) {
+function toggleCap(d, i, labels, name, id, after) { const on = patch[i] > .5, b = cap(labels[on ? 1 : 0], on), show = () => { const v = patch[i] > .5; b.ariaPressed = v; b.firstChild.textContent = labels[v ? 1 : 0]; }; b.id = id; b.ariaLabel = name; b.onclick = () => { remember(); const v = patch[i] > .5 ? 0 : 1; setValue(i, v); show(); after?.(v); }; live.set(i, show); return explain(b, TEXT.get(d)); }
+function choice(d, i, id) { const w = el('label', 'gd-select'), s = el('select'); s.id = id; s.ariaLabel = d[1]; d[5].forEach((t, n) => s.add(new Option(t, n))); s.value = Math.round(patch[i]); s.onchange = () => { remember(); setValue(i, +s.value); }; live.set(i, () => { s.value = Math.round(patch[i]); }); w.append(s); return explain(w, TEXT.get(d)); }
+function section(title, help, columns, items, { wide, head, extra = [], five } = {}) {
   const s = el('section', 'gd-section' + (wide ? ' wide' : '')), h = el('h3', '', title), g = el('div', 'grid' + (five ? ' five' : '')); g.style.setProperty('--n', columns); g.append(...items);
+  const why = el('button', 'gd-button quiet why'); why.type = 'button'; why.ariaLabel = `About ${title}`; why.innerHTML = $('info').innerHTML; explain(why, SECTION_HELP[help]); why.onclick = () => { tipFor = why; showTip(why); }; h.append(why);
   if (head) { const w = el('div', 'head'); w.append(h, head); s.append(w); } else s.append(h); s.append(...extra); if (items.length) s.append(g); return s;
 }
 
 //--- Pages of controls
 function dronePage() {
   const i = S.drone, b = base(i), swarm = i < SWARMS, set = swarm ? SWARM : MACHINE, K = (k, n) => knob(set[k], b + set[k][0], n);
-  const power = toggleCap(b, ['OFF', 'ON'], `Drone ${NAMES[i]}`, 'power', () => { drawMap(); lights(); }), sound = [K('level'), K('note'), K('tone'), ...(swarm ? [K('tension'), K('spread')] : []), K('pan')];
-  const own = swarm ? Array.from({ length: 5 }, (_, n) => { const c = el('div', 'cell'); c.append(knob(SWARM.tune, b + 12 + n, `Osc ${n + 1}`), toggleCap(b + 17 + n, ['MUTE', 'ON'], `Oscillator ${n + 1}`, 'osc' + n)); return c; }) : ['rate', 'fm', 'fmSlew', 'steps', 'am', 'noise'].map(k => K(k));
-  return [section(`${NAMES[i]}, ${swarm ? 'SWARM' : 'MACHINE'}`, swarm ? 5 : 6, own, { wide: true, head: power, five: swarm }), section('SOUND', sound.length, sound, { wide: true }), section('LIGHT', 3, [K('lightLevel'), K('lightPitch'), K('lightTone')]), section('TIME', 3, [K('attack'), K('release'), K('speed')])];
+  const power = toggleCap(set.on, b, ['OFF', 'ON'], `Drone ${NAMES[i]}`, 'power', () => { drawMap(); lights(); }), sound = [K('level'), K('note'), K('tone'), ...(swarm ? [K('tension'), K('spread')] : []), K('pan')];
+  const own = swarm ? Array.from({ length: 5 }, (_, n) => { const c = el('div', 'cell'); c.append(knob(SWARM.tune, b + 12 + n, `Osc ${n + 1}`), toggleCap(SWARM.play, b + 17 + n, ['MUTE', 'ON'], `Oscillator ${n + 1}`, 'osc' + n)); return c; }) : ['rate', 'fm', 'fmSlew', 'steps', 'am', 'noise'].map(k => K(k));
+  return [section(`${NAMES[i]}, ${swarm ? 'SWARM' : 'MACHINE'}`, swarm ? 'swarm' : 'machine', swarm ? 5 : 6, own, { wide: true, head: power, five: swarm }), section('SOUND', 'sound', sound.length, sound, { wide: true }), section('LIGHT', 'lightSide', 3, [K('lightLevel'), K('lightPitch'), K('lightTone')]), section('TIME', 'time', 3, [K('attack'), K('release'), K('speed')])];
 }
 function key(k) { return KEY_BASE + KEYS[k][0]; }
-const GK = (k, n) => knob(GLOBAL[k], GLOBAL[k][0], n), NK = (k, n) => knob(KEYS[k], key(k), n), sw = (k, label) => toggleCap(key(k), [label, label], KEYS[k][1], k, () => { drawKeyboard(); settle(); });
+const GK = (k, n) => knob(GLOBAL[k], GLOBAL[k][0], n), NK = (k, n) => knob(KEYS[k], key(k), n), sw = (k, label) => toggleCap(KEYS[k], key(k), [label, label], KEYS[k][1], k, () => { drawKeyboard(); settle(); });
 function systemPage() {
-  const copy = cap('COPY PATCH'); copy.id = 'copy'; copy.onclick = copyPatch;
-  return [section('SYSTEM', 6, ['gain', 'root', 'period', 'depth', 'light', 'drift'].map(k => GK(k)), { wide: true, head: copy }), section('SPACE', 4, ['space', 'decay', 'shimmer', 'spaceTone'].map(k => GK(k)), { wide: true })];
+  const copy = cap('COPY PATCH'); copy.id = 'copy'; explain(copy, BUTTON_HELP.copy); copy.onclick = copyPatch;
+  return [section('SYSTEM', 'system', 6, ['gain', 'root', 'period', 'depth', 'light', 'drift'].map(k => GK(k)), { wide: true, head: copy }), section('SPACE', 'space', 4, ['space', 'decay', 'shimmer', 'spaceTone'].map(k => GK(k)), { wide: true })];
 }
-const filterPage = () => [section('LEFT FILTER', 2, [GK('cutL'), GK('resL')], { extra: [choice(GLOBAL.modeL, 8, 'modeL')] }), section('RIGHT FILTER', 2, [GK('cutR'), GK('resR')], { extra: [choice(GLOBAL.modeR, 11, 'modeR')] }), section('MOVEMENT', 2, [GK('sweep'), GK('sweepTime')]), section('DISTORTION', 2, [GK('drive'), GK('driveMix')])];
+const filterPage = () => [section('LEFT FILTER', 'left', 2, [GK('cutL'), GK('resL')], { extra: [choice(GLOBAL.modeL, 8, 'modeL')] }), section('RIGHT FILTER', 'right', 2, [GK('cutR'), GK('resR')], { extra: [choice(GLOBAL.modeR, 11, 'modeR')] }), section('MOVEMENT', 'movement', 2, [GK('sweep'), GK('sweepTime')]), section('DISTORTION', 'distortion', 2, [GK('drive'), GK('driveMix')])];
 function keyboardPage() {
   const switches = el('div', 'row'); switches.append(sw('bendNotes', 'NOTES'), sw('bendDrones', 'DRONES'), sw('bendStays', 'STAYS'));
-  return [section('NOTES', 5, ['level', 'shape', 'sub', 'tone', 'touch'].map(k => NK(k)), { wide: true, five: true }), section('ENVELOPE', 2, [NK('attack'), NK('release')]), section('VIBRATO', 2, [NK('vibDepth', 'Depth'), NK('vibRate', 'Rate')]), section('PLATES', 1, [NK('glide')], { extra: [choice(KEYS.mode, key('mode'), 'mode')] }), section('BEND', 1, [NK('bendRange', 'Range')], { extra: [switches] })];
+  return [section('NOTES', 'notes', 5, ['level', 'shape', 'sub', 'tone', 'touch'].map(k => NK(k)), { wide: true, five: true }), section('ENVELOPE', 'envelope', 2, [NK('attack'), NK('release')]), section('VIBRATO', 'vibrato', 2, [NK('vibDepth', 'Depth'), NK('vibRate', 'Rate')]), section('PLATES', 'plates', 1, [NK('glide')], { extra: [choice(KEYS.mode, key('mode'), 'mode')] }), section('BEND', 'bend', 1, [NK('bendRange', 'Range')], { extra: [switches] })];
 }
 const scaleName = () => Object.keys(SCALES).find(n => SCALES[n].every((x, i) => Math.abs(x - patch[KEY_BASE + i]) < .001)) || '';
 function tuningPage() {
   const now = patch.slice(KEY_BASE, KEY_BASE + PLATES), w = el('label', 'gd-select'), s = el('select'); s.id = 'scale'; s.ariaLabel = 'Plate tuning';
-  s.add(new Option('Own tuning', '')); for (const n of Object.keys(SCALES)) s.add(new Option(n, n)); s.value = scaleName(); w.append(s);
+  s.add(new Option('Own tuning', '')); for (const n of Object.keys(SCALES)) s.add(new Option(n, n)); s.value = scaleName(); w.append(s); explain(w, BUTTON_HELP.scale);
   s.onchange = () => { const x = SCALES[s.value]; if (!x) return drawControls(); remember(); x.forEach((v, i) => setValue(KEY_BASE + i, v)); drawControls(); drawKeyboard(); $('scale').focus(); };
-  const cells = now.map((_, i) => { const c = el('div', 'cell'); c.append(knob(KEYS.pitch, KEY_BASE + i, String(i + 1), 's'), toggleCap(KEY_BASE + 12 + i, ['OFF', 'ON'], `Plate ${i + 1}`, 'plate' + i, v => { if (!v) latched.delete(i); sync(); drawKeyboard(); })); return c; });
-  return [section('TUNING', 6, cells, { wide: true, extra: [w] })];
+  const cells = now.map((_, i) => { const c = el('div', 'cell'); c.append(knob(KEYS.pitch, KEY_BASE + i, String(i + 1), 's'), toggleCap(KEYS.enable, KEY_BASE + 12 + i, ['OFF', 'ON'], `Plate ${i + 1}`, 'plate' + i, v => { if (!v) latched.delete(i); sync(); drawKeyboard(); })); return c; });
+  return [section('TUNING', 'tuning', 6, cells, { wide: true, extra: [w] })];
 }
 const PAGES = [['DRONE', dronePage], ['SYSTEM', systemPage], ['FILTERS', filterPage], ['KEYBOARD', keyboardPage], ['TUNING', tuningPage]];
-function drawControls() { live.clear(); $('controls').replaceChildren(...PAGES[S.page][1]()); [...$('tabs').children].forEach((b, i) => { b.ariaPressed = i === S.page; }); print.refresh(); }
+function drawControls() { live.clear(); hideTip(); $('controls').replaceChildren(...PAGES[S.page][1]()); [...$('tabs').children].forEach((b, i) => { b.ariaPressed = i === S.page; }); print.refresh(); }
 function showDrone(i) { S.drone = i; S.page = 0; drawControls(); drawMap(); }
 
 //--- Orbit map: turns run clockwise from the top
@@ -145,7 +160,7 @@ map.innerHTML = `<circle class="dark" cx="240" cy="240" r="220"/><path class="li
   + each(i => `<g class="h body" id="body${i}" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="359">${i < SWARMS ? '<circle class="f"/>' : '<rect class="f"/>'}<text text-anchor="middle" y="9.5">${NAMES[i]}</text><circle class="hit" r="22"/></g>`)
   + `<g class="h" id="core" tabindex="0" role="button" transform="translate(240 240)"><circle class="core" r="36"/><path class="ic" transform="translate(-16 -16) scale(2)"/><circle class="hit" r="40"/></g>`;
 function drawMap() {
-  print.update();
+  print.update(); mark();
   const light = patch[4]; $('day').setAttribute('transform', `rotate(${light * 360} 240 240)`); $('sun').setAttribute('transform', `rotate(${light * 360} 240 240) translate(240 8)`); $('sun').ariaValueNow = Math.round(light * 360) % 360;
   $('core').querySelector('.ic').setAttribute('d', ICON[S.running ? 'stop' : 'play']); $('core').setAttribute('aria-label', S.running ? 'Stop' : 'Play');
   for (let i = 0; i < DRONES; i++) {
@@ -155,6 +170,10 @@ function drawMap() {
     g.setAttribute('aria-label', `Drone ${NAMES[i]}${on ? '' : ', off'}`); g.ariaValueNow = Math.round(a * 360) % 360;
   }
 }
+// The drone under the hand, on the map or on its pad, fills with the second colour
+let over = -1;
+function mark() { for (let i = 0; i < DRONES; i++) $('body' + i).classList.toggle('hand', held ? held.i === i : over === i || [...touching.values()].some(t => t.kind === 'pad' && t.i === i)); }
+map.onpointerover = e => { over = +(e.target.closest('.body')?.id.slice(4) ?? -1); mark(); };
 function select(i) { if (S.drone !== i || S.page) showDrone(i); }
 const turnAt = e => { const r = map.getBoundingClientRect(), s = Math.min(r.width, r.height) / 480, x = (e.clientX - r.left - r.width / 2) / s, y = (e.clientY - r.top - r.height / 2) / s; return (Math.atan2(x, -y) / (2 * Math.PI) + 1) % 1; };
 function move(i, turn) { turn = (turn + 1) % 1; if (i < 0) { setValue(4, turn); } else { setValue(base(i) + 8, turn); send({ t: 'turn', i, v: turn }); } }
@@ -171,19 +190,20 @@ function display(d) {
 }
 
 //--- Keyboard. Plates and pads are held by fingers, by computer keys, or by the Hold switches
-const pads = $('pads'), plates = $('plates'), touching = new Map(), latched = new Set(), sounding = new Set(), padsDown = new Set(); let bend = 0;
+const pads = $('pads'), plates = $('plates'), touching = new Map(), latched = new Set(), sounding = new Set(), padsDown = new Set(); let bend = 0, played = 0;   // played: plates held by MIDI, one bit each
 function flag(k) { return patch[key(k)] > .5; }
 function drawKeyboard() {
   for (const b of document.querySelectorAll('[data-sw]')) b.ariaPressed = flag(b.dataset.sw);
   const oct = Math.round(patch[key('octave')]); $('octDown').disabled = oct <= -2; $('octUp').disabled = oct >= 2;
   const plate = (label, value) => { const b = el('button', 'gd-plate'); b.type = 'button'; b.append(el('b', '', label)); if (value) b.append(el('span', '', value)); return b; };
-  pads.replaceChildren(...Array.from({ length: DRONES }, (_, i) => { const b = plate(NAMES[i]); b.dataset.pad = i; return b; }));
-  plates.replaceChildren(...patch.slice(KEY_BASE, KEY_BASE + PLATES).map((v, i) => { const on = patch[KEY_BASE + 12 + i] > .5, b = plate(String(i + 1), fmt(KEYS.pitch, v + 12 * oct)); b.classList.toggle('off', !on); b.dataset.plate = i; b.ariaLabel = `Plate ${i + 1}, ${fmt(KEYS.pitch, v + 12 * oct)}${on ? '' : ', off'}`; return b; }));
+  pads.replaceChildren(...Array.from({ length: DRONES }, (_, i) => { const b = explain(plate(NAMES[i]), BUTTON_HELP.pad); b.dataset.pad = i; return b; }));
+  plates.replaceChildren(...patch.slice(KEY_BASE, KEY_BASE + PLATES).map((v, i) => { const on = patch[KEY_BASE + 12 + i] > .5, b = explain(plate(String(i + 1), fmt(KEYS.pitch, v + 12 * oct)), BUTTON_HELP.plate); b.classList.toggle('off', !on); b.dataset.plate = i; b.ariaLabel = `Plate ${i + 1}, ${fmt(KEYS.pitch, v + 12 * oct)}${on ? '' : ', off'}`; return b; }));
   lights(); drawBend();
 }
 function lights() {
   for (const b of pads.children) { const i = +b.dataset.pad, on = padsDown.has(i) || (flag('holdDrones') && patch[base(i)] > .5); b.ariaPressed = on; b.ariaLabel = `Drone ${NAMES[i]}`; }
-  for (const b of plates.children) b.ariaPressed = sounding.has(+b.dataset.plate);
+  for (const b of plates.children) { const i = +b.dataset.plate; b.ariaPressed = sounding.has(i) || (played >> i & 1 && patch[KEY_BASE + 12 + i] > .5) ? 'true' : 'false'; }
+  mark();
   print.refresh();
 }
 // Compares what should sound with what does, and sends only the difference
@@ -217,6 +237,8 @@ for (const box of [pads, plates]) {
   box.onkeydown = e => { const b = e.target.closest('[data-plate],[data-pad]'); if (!b || e.repeat || (e.key !== 'Enter' && e.key !== ' ')) return; e.preventDefault(); press('focus', b.dataset.pad ? 'pad' : 'plate', +(b.dataset.pad ?? b.dataset.plate)); };
   box.onkeyup = e => { if (e.key === 'Enter' || e.key === ' ') lift('focus'); };
 }
+pads.onpointerover = e => { const b = e.target.closest('[data-pad]'); if (b) { over = +b.dataset.pad; mark(); } };
+map.onpointerleave = pads.onpointerleave = () => { over = -1; mark(); };
 const CODES = ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY', 'KeyU', 'KeyI', 'KeyO', 'KeyP', 'BracketLeft', 'BracketRight'];
 addEventListener('keydown', e => { if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || $('about-lunar').open || e.target.tagName === 'SELECT') return; const n = CODES.indexOf(e.code), d = /^Digit[1-6]$/.test(e.code) ? +e.code[5] - 1 : -1; if (n < 0 && d < 0) return; e.preventDefault(); press(e.code, d < 0 ? 'plate' : 'pad', d < 0 ? n : d); });
 addEventListener('keyup', e => lift(e.code)); addEventListener('blur', () => { touching.clear(); sync(); });
@@ -237,9 +259,12 @@ $('release').onclick = releaseAll;
 
 //--- Page
 async function copyPatch() { const text = JSON.stringify({ instrument: 'Lunar', preset: PRESETS[S.preset].name, values: plain(patch) }); try { await navigator.clipboard.writeText(text); $('status').textContent = 'Patch copied'; } catch { $('status').textContent = 'Copy was blocked'; } setTimeout(() => { $('status').textContent = ''; }, 2500); }
-$('info').onclick = () => $('about-lunar').showModal(); $('close').onclick = () => $('about-lunar').close(); $('about-lunar').onclick = e => { if (e.target === e.currentTarget) e.currentTarget.close(); };
-PAGES.forEach(([name], i) => { const b = cap(name, i === 0); b.onclick = () => { S.page = i; drawControls(); }; $('tabs').append(b); });
+$('info').onclick = () => $('about-lunar').showModal(); $('close').onclick = () => $('about-lunar').close(); $('profile').onclick = e => { if (host) { e.preventDefault(); emit({ t: 'profile' }); } }; $('about-lunar').onclick = e => { if (e.target === e.currentTarget) e.currentTarget.close(); };
+PAGES.forEach(([name], i) => { const b = cap(name, i === 0); b.onclick = () => { S.page = i; drawControls(); }; explain(b, PAGE_HELP[i]); $('tabs').append(b); });
 $('go').querySelector('path').setAttribute('d', ICON.play);
+for (const id of ['prev', 'next', 'go', 'core', 'meter', 'info', 'undo', 'reset', 'octDown', 'octUp', 'release', 'bend', 'sun']) explain($(id), BUTTON_HELP[id]);
+explain($('preset').parentNode, BUTTON_HELP.preset); for (const b of document.querySelectorAll('[data-sw]')) explain(b, HELP.keys[b.dataset.sw]);
+for (let i = 0; i < DRONES; i++) explain($('body' + i), BUTTON_HELP[i < SWARMS ? 'swarmBody' : 'machineBody']);
 function draw() { drawControls(); drawMap(); drawKeyboard(); settle(); }
 PRESETS.forEach((p, i) => $('preset').add(new Option(p.name, i)));
 $('preset').onchange = e => loadPreset(+e.target.value); $('prev').onclick = () => loadPreset(S.preset - 1); $('next').onclick = () => loadPreset(S.preset + 1); $('go').onclick = toggle;
@@ -247,9 +272,9 @@ $('undo').onclick = () => { const v = undo.pop(); if (!v) return; [S.preset, pat
 $('reset').onclick = () => { remember(); patch = original(); delete edits[S.preset]; save(); sendPatch(true); draw(); };
 
 //--- Plugin
-// The host sends { hello } once, then { set: [index, value, ...], preset, running, display } whenever something moves
+// The host sends { hello } once, then { set: [index, value, ...], preset, running, midi, display } whenever something moves
 function fromHost(m) {
-  if (m.hello) { Object.assign(S, { preset: clamp(m.preset, 0, PRESETS.length - 1), running: m.running }); patch = m.values; for (let i = 0; i < PLATES; i++) if (m.latched >> i & 1) { latched.add(i); sounding.add(i); } sync.mask = m.latched; bend = m.bend; showPreset(); showRunning(); drawControls(); drawMap(); drawKeyboard(); return; }
+  if (m.hello) { Object.assign(S, { preset: clamp(m.preset, 0, PRESETS.length - 1), running: m.running }); patch = m.values; for (let i = 0; i < PLATES; i++) if (m.latched >> i & 1) { latched.add(i); sounding.add(i); } sync.mask = m.latched; bend = m.bend; played = m.midi || 0; showPreset(); showRunning(); drawControls(); drawMap(); drawKeyboard(); return; }
   if (!patch) return;
   if (m.preset !== undefined) { S.preset = clamp(m.preset, 0, PRESETS.length - 1); showPreset(); }
   if (m.running !== undefined) { S.running = m.running; if (!S.running) { touching.clear(); latched.clear(); sync(); } showRunning(); }
@@ -257,9 +282,10 @@ function fromHost(m) {
     let keys = false, tuning = false; for (let k = 0; k < m.set.length; k += 2) { const i = m.set[k]; patch[i] = m.set[k + 1]; live.get(i)?.(); if (i >= KEY_BASE) keys = true; if (i >= KEY_BASE && i < KEY_BASE + PLATES) tuning = true; }
     if (tuning && S.page === 4) $('scale').value = scaleName(); if (keys) { drawKeyboard(); settle(); } else lights(); drawMap();
   }
+  if (m.midi !== undefined) { played = m.midi; lights(); }
   if (m.display) display(m.display);
 }
 // The panel is drawn for 1210 by 834 and scaled to the plugin window; small windows get the stacked layout instead
 function fit() { const s = Math.min(innerWidth / 1210, innerHeight / 834), on = s >= .55, x = $('shell').style; document.documentElement.classList.toggle('fitted', on); x.transform = on ? `scale(${s})` : ''; x.width = on ? innerWidth / s + 'px' : ''; }
-if (host) { document.documentElement.classList.add('plugin'); $('version').textContent = 'Plugin.'; addEventListener('resize', fit); fit(); host.addEventListener('lunar', fromHost); emit({ t: 'hello' }); } else loadPreset(S.preset);
+if (host) { document.documentElement.classList.add('plugin'); addEventListener('resize', fit); fit(); host.addEventListener('lunar', fromHost); emit({ t: 'hello' }); } else loadPreset(S.preset);
 }

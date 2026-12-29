@@ -41,6 +41,9 @@ public:
     virtual void run (bool on) = 0;
     virtual bool isRunning() const = 0;
 
+    // Plates held by MIDI, one bit each, so that the panel can light them
+    virtual uint32_t getMidiPlates() const { return 0; }
+
     // Two peaks, then the angle, light and level of the six drones: the same 20 numbers as display() in Web/engine.cpp
     virtual std::array<float, 20> getDisplay() = 0;
 
@@ -63,7 +66,7 @@ private:
     PanelHost& host;
     std::array<float, kPanelParams> seen {};           // what the page last knew
     std::array<bool, kPanelParams> dragging {};
-    uint32_t keysDown = 0, padsDown = 0;
+    uint32_t keysDown = 0, padsDown = 0, seenMidi = 0;
     int seenPreset = 0;
     bool seenRunning = false, ready = false;
     juce::WebBrowserComponent browser;

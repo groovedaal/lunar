@@ -50,6 +50,7 @@ public:
     void bend (float amount) override { bends = amount; }
     void run (bool on) override;
     bool isRunning() const override { return runs->load() > .5f; }
+    uint32_t getMidiPlates() const override { return midiPlates; }
     std::array<float, 20> getDisplay() override;
 
     juce::AudioProcessorValueTreeState state;
@@ -64,6 +65,7 @@ private:
     std::atomic<int> program { 0 }, pending { Jump };
     std::atomic<float> turns[lunar::kDrones], keys[lunar::kPlates] {}, bends { 0 };   // from the panel: angle or -1, press or 0, bend
     std::array<std::atomic<float>, 20> display {};
+    std::atomic<uint32_t> midiPlates { 0 };
     float phase[lunar::kDrones] {}, press[lunar::kPlates] {}, panelKeys[lunar::kPlates] {}, panelBend = 0;
     bool holding = false;
     int held[lunar::kPlates] {};

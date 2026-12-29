@@ -175,7 +175,9 @@ void Processor::midi (const MidiBuffer& messages)
         else if (m.isPitchWheel()) e.bend ((float) (m.getPitchWheelValue() - 8192) / 8192.f);
         else if (m.isAllNotesOff() || m.isAllSoundOff()) for (int i = 0; i < lunar::kPlates; ++i) { held[i] = 0; latched[i] = false; }
     }
-    for (int i = 0; i < lunar::kPlates; ++i) sync (i, false);
+    uint32_t plates = 0;
+    for (int i = 0; i < lunar::kPlates; ++i) { sync (i, false); if (held[i] > 0 || latched[i]) plates |= 1u << i; }
+    midiPlates = plates;
 }
 
 int Processor::getNumPrograms() { return (int) lunar::presets().size(); }

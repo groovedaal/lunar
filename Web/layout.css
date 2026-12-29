@@ -13,6 +13,8 @@ body{margin:0;min-height:100vh;overflow-x:clip;-webkit-text-size-adjust:100%}
 [data-theme=halftone] #map .f{fill:var(--screen)}[data-theme=halftone] #map .bright .f{fill:var(--screen-ink)}
 #map .body.off .f{fill:var(--screen);stroke-dasharray:3 4}
 #map .body text{fill:var(--screen-ink)}#map .body.bright text{fill:var(--screen)}
+/* The drone under the hand */
+#map .body.hand .f{fill:var(--hover);stroke:var(--hover);stroke-dasharray:none}#map .body.hand text{fill:var(--on-hover)}
 #core{cursor:pointer!important}#core .ic{fill:var(--screen)}
 #title{min-height:21px}
 
@@ -31,10 +33,18 @@ body{margin:0;min-height:100vh;overflow-x:clip;-webkit-text-size-adjust:100%}
 #play>.gd-button{margin-bottom:12px;width:100%}#play .tools{order:1}#pads{order:2}#plates{order:3}
 #pads{--n:3;touch-action:none}#plates{--n:12;touch-action:none;height:98px}
 #pads .gd-plate{min-height:46px;padding:0 2px;touch-action:none}#plates .gd-plate{touch-action:none}
+/* A key that sounds or is held */
+#plates .gd-plate[aria-pressed=true]{background:var(--hover);color:var(--on-hover);border-color:var(--hover)}
 #plates .off{opacity:.45;box-shadow:none}
 #play .gd-bend{flex:1 1 240px}#play .gd-bend span{position:absolute;right:14px;top:14px;color:inherit;pointer-events:none}
 #status{position:fixed;left:16px;bottom:16px;margin:0;padding:8px 12px;background:var(--ink);color:var(--chassis);z-index:3}#status:empty{display:none}
-.gd-info{max-height:calc(100vh - 32px);overflow:auto}.gd-info p+p{margin-top:10px}
+/* Help */
+#tip{position:fixed;z-index:10;width:max-content;max-width:min(300px,calc(100vw - 16px));padding:20px 24px;font:var(--gd-value);font-weight:700;line-height:1.3;color:var(--on-hover);background:var(--hover);pointer-events:none}#tip[hidden]{display:none}
+.gd-section h3 .why{flex:none;position:relative;width:16px;min-width:16px;height:16px;margin:0 0 0 8px;padding:0;transform:translateY(-.23em)}.gd-section h3 .why::before{inset:-12px!important}
+.gd-info{grid-template-rows:max-content;max-height:calc(100vh - 32px);overflow:auto}.gd-info .art{background:none}.gd-info .gd-mark .f{fill:var(--signal)}
+.gd-info .txt{padding-right:56px}.gd-info .small{margin-top:16px;font:var(--gd-value);line-height:1.5}
+.gd-info a{color:inherit;text-underline-offset:3px}.gd-info a:hover,.gd-info a:active{color:var(--hover)}
+.gd-info #close{position:absolute;top:8px;right:8px;margin:0;opacity:1}
 
 @container(max-width:999px){
   #split{grid-template-columns:minmax(0,1fr)}#map{width:100%;max-width:520px}#about{min-height:0}

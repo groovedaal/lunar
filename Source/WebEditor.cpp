@@ -102,6 +102,7 @@ void WebEditor::receive (const juce::var& m)
         reply->setProperty ("running", seenRunning);
         reply->setProperty ("latched", (int) host.panel.latched);
         reply->setProperty ("bend", host.panel.bend);
+        reply->setProperty ("midi", (int) (seenMidi = host.getMidiPlates()));
         browser.emitEventIfBrowserIsVisible ("lunar", juce::var (reply));
         ready = true;
     }
@@ -130,6 +131,7 @@ void WebEditor::receive (const juce::var& m)
     else if (type == "key" && inRange (i, kPanelPlates))  { keysDown = on ? keysDown | 1u << i : keysDown & ~(1u << i); host.key (i, on, m.hasProperty ("v") ? v : 0.7f); }
     else if (type == "latched") host.panel.latched = (uint32_t) (int) m["mask"];
     else if (type == "bend")    { host.panel.bend = v; host.bend (v); }
+    else if (type == "profile") juce::URL ("https://github.com/groovedaal").launchInDefaultBrowser();   // a link would replace the panel
     else if (type == "run")     { host.run (on); seenRunning = on; }
 }
 
@@ -151,6 +153,7 @@ void WebEditor::timerCallback()
     if (! set.isEmpty()) out->setProperty ("set", set);
     if (host.panel.preset != seenPreset) out->setProperty ("preset", seenPreset = host.panel.preset);
     if (host.isRunning() != seenRunning) out->setProperty ("running", seenRunning = ! seenRunning);
+    if (const auto plates = host.getMidiPlates(); plates != seenMidi) out->setProperty ("midi", (int) (seenMidi = plates));
     const auto display = host.getDisplay();
     out->setProperty ("display", numbers (display.data(), display.size()));
     browser.emitEventIfBrowserIsVisible ("lunar", message);
