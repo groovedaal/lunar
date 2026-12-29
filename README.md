@@ -12,3 +12,16 @@ Six drones circle a centre at different speeds. A light shines from one side, an
 - `Plugin/`, `CMakeLists.txt`: the plugin. `Source/WebEditor.*` and `Panel.cmake` show the page in `Web/` inside its window.
 - `Web/help.js`: the text that explains each control.
 - `Tests/`: `swift page.swift` checks the interface on macOS, `node checks.js` for robustness, `node render.js <folder> <seconds>` to render every preset.
+
+## Build
+
+Needs CMake and Xcode's command line tools. The first configuration downloads JUCE, and the build installs the VST3 and AU in your user plug-in folders.
+
+    cmake -B build -DCMAKE_BUILD_TYPE=Release
+    cmake --build build -j8
+
+## Licence
+
+(c) Copyright 2026. Groovedaal. Lunar is free software under the GNU Affero General Public License, version 3 (see `LICENSE`): you can use, study, change and share it, and any version you share, or offer over a network, must come with its source under the same licence.
+
+It uses JUCE 9, under its AGPLv3 option. The FifteenTwenty typeface, by Stewart C. Russell, is dual-licensed CC0 and WTFPL (stated inside each file).
