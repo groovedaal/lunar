@@ -39,6 +39,7 @@ body{margin:0;min-height:100vh;overflow-x:clip;-webkit-text-size-adjust:100%}
 #play .gd-bend{flex:1 1 240px}#play .gd-bend span{position:absolute;right:14px;top:14px;color:inherit;pointer-events:none}
 #status{position:fixed;left:16px;bottom:16px;margin:0;padding:8px 12px;background:var(--ink);color:var(--chassis);z-index:3}#status:empty{display:none}
 /* Help */
+.gd-section .head .tools{display:flex;align-items:center;gap:8px}.gd-section .head .tools>*{margin:0}.gd-section .head .gd-select{width:180px;margin:0}.gd-section .head:has(#orbit){min-height:0}.gd-section .head:has(#orbit)+.grid{margin-top:6px}.gd-section .head #orbit{min-width:0}.gd-section .head .gd-select:has(#orbit){width:132px;min-width:0;margin-block:-8px;height:28px;min-height:0}.gd-section .head #orbit{height:28px;min-height:0;padding-block:5px 0}.gd-section .head .gd-select:has(#orbit)::after{bottom:11px}
 #tip{position:fixed;z-index:10;width:max-content;max-width:min(300px,calc(100vw - 16px));padding:20px 24px;font:var(--gd-value);font-weight:700;line-height:1.3;color:var(--on-hover);background:var(--hover);pointer-events:none}#tip[hidden]{display:none}
 .gd-section h3 .why{flex:none;position:relative;width:16px;min-width:16px;height:16px;margin:0 0 0 8px;padding:0;transform:translateY(-.23em)}.gd-section h3 .why::before{inset:-12px!important}
 .gd-info{grid-template-rows:max-content;max-height:calc(100vh - 32px);overflow:auto}.gd-info .art{background:none}.gd-info .gd-mark .f{fill:var(--signal)}

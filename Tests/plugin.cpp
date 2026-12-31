@@ -55,6 +55,14 @@ int main()
         if (std::abs (p.getValue (s.index) - lunar::presets()[1].values[(size_t) s.index]) > 1e-4f * (s.max - s.min)) wrong.add (s.id);
     check ("a preset sets every value", wrong.isEmpty(), wrong.joinIntoString (", "));
 
+    //--- The recordings are inside the plugin
+    Processor v; v.load (0); v.setRateAndBufferSizeDetails (48000, 256); v.prepareToPlay (48000, 256);
+    const auto E = [] (int k) { return lunar::kDroneBase + 4 * lunar::kDroneParams + k; };
+    for (int i = 0; i < lunar::kDrones; ++i) v.setValue (lunar::kDroneBase + i * lunar::kDroneParams + lunar::ON, i == 4 ? 1.f : 0.f);
+    v.setValue (E (lunar::MODE), (float) lunar::Voice); v.setValue (E (lunar::ATTACK), .02f); v.setValue (E (lunar::LIGHT_LEVEL), 0); v.run (true);
+    for (int i = 0; i < 400; ++i) block (v);
+    const auto heard = v.getDisplay(); check ("a machine plays its recordings", heard[0] > .01f, juce::String (heard[0]));
+
     //--- Notes held by MIDI
     p.setValue (lunar::HOLD_NOTES, 1);
     block (p, note (63, true)); block (p, note (63, false));

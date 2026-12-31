@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Apple's icon grid: an 824 tile inside 1024. The mark of the design system, 48 units to the tile. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#08080b"/>
+  <g transform="translate(100 100) scale(17.1667)" fill="#4fd2f5"><circle cx="24" cy="24" r="13.5"/></g>
+</svg>

@@ -1,4 +1,5 @@
 #include "Processor.h"
+#include "LunarRecordings.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -79,6 +80,7 @@ void Processor::prepareToPlay (double sampleRate, int)
 {
     engine = std::make_unique<lunar::Engine>();
     engine->prepare (sampleRate);
+    engine->load (LunarRecordings::recordings_wav, (size_t) LunarRecordings::recordings_wavSize);
     for (int i = 0; i < lunar::kPlates; ++i) { held[i] = 0; latched[i] = down[i] = false; }
     panelBend = 0;   // a plate or a bend held on the panel comes back with the new engine
     pending = Jump;

@@ -1,59 +1,25 @@
 {
-const $ = id => document.getElementById(id), KEY = 'lunar-1', NAMES = 'ABCDEF';
-// Inside the plugin the engine, the patch and the undoable gestures belong to the host; see Source/WebEditor.h
-const host = window.__JUCE__?.backend, emit = m => host.emitEvent('lunar', m), live = new Map();
-let store = {}; if (!host) try { store = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
-const edits = store.edits || {}, S = { preset: Math.min(store.preset | 0, PRESETS.length - 1), drone: 0, page: 0, running: false };
+const $ = id => document.getElementById(id), NAMES = 'ABCDEF';
+// The engine, the patch and the undoable gestures belong to the plugin; see Source/WebEditor.h
+const host = window.__JUCE__.backend, emit = m => host.emitEvent('lunar', m), live = new Map();
+const S = { preset: 0, drone: 0, page: 0, running: false };
 // The design system prints knobs, map and lit controls as dots; without WebGL2 its drawn version stays
 const print = Groovedaal.Halftone($('shell'));
 const ICON = { play: 'M4 2.5v11l9-5.5z', stop: 'M3 3h10v10H3z' }, still = matchMedia('(prefers-reduced-motion: reduce)');
-let patch, undo = [], shown = null, saveTimer;
+let patch, undo = [], shown = null;
 
 //--- Patch
 const plain = v => v.map(x => +x.toFixed(5)), original = () => plain(expandPreset(PRESETS[S.preset])), base = i => DRONE_BASE + i * DRONE_STRIDE;
-const valid = v => Array.isArray(v) && v.length === PARAMS && v.every(Number.isFinite);
-function save() { if (host) return; clearTimeout(saveTimer); saveTimer = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify({ preset: S.preset, edits })); } catch {} }, 300); }
-function changed() { if (host) return; edits[S.preset] = plain(patch); save(); }
 function remember() { undo.push([S.preset, [...patch]]); if (undo.length > 100) undo.shift(); $('undo').disabled = false; }
-const gesture = (i, on) => { if (host) emit({ t: on ? 'begin' : 'end', i }); };
-function setValue(i, v) { patch[i] = v; send({ t: 'param', i, v }); changed(); }
-function sendPatch(place) { send({ t: 'preset', values: patch, glide: S.running, place, preset: S.preset }); }
+const gesture = (i, on) => { emit({ t: on ? 'begin' : 'end', i }); };
+function setValue(i, v) { patch[i] = v; emit({ t: 'param', i, v }); }
+function sendPatch(place) { emit({ t: 'preset', values: patch, glide: S.running, place, preset: S.preset }); }
 function showPreset() { const p = PRESETS[S.preset]; $('preset').value = S.preset; $('about').textContent = p.about; $('title').replaceChildren(dotText(p.name)); }
-function loadPreset(i) {
-  if (host) { remember(); S.preset = (i + PRESETS.length) % PRESETS.length; patch = original(); showPreset(); sendPatch(true); return draw(); }
-  S.preset = (i + PRESETS.length) % PRESETS.length; const old = edits[S.preset]; if (Array.isArray(old) && old.length === KEY_BASE) edits[S.preset] = [...old, ...keyDefaults(PRESETS[S.preset])];
-  patch = valid(edits[S.preset]) ? [...edits[S.preset]] : original();
-  undo = []; $('undo').disabled = true; showPreset(); sendPatch(true); save(); draw();
-}
+function loadPreset(i) { remember(); S.preset = (i + PRESETS.length) % PRESETS.length; patch = original(); showPreset(); sendPatch(true); draw(); }
 
-//--- Sound
-let ctx, node, engine, started;
-const send = m => { if (host) emit(m); else if (node) node.port.postMessage(m); else if (engine) engine.send(m); };
-function start() {
-  if (host) return Promise.resolve();
-  if (started) { if (ctx.state !== 'running') ctx.resume(); return started; }
-  try { navigator.audioSession.type = 'playback'; } catch {}
-  ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' }); ctx.resume();
-  return started = (async () => {
-    const bytes = Uint8Array.from(atob(ENGINE), c => c.charCodeAt(0));
-    try {
-      const url = URL.createObjectURL(new Blob([`(${core})()`], { type: 'text/javascript' })); await ctx.audioWorklet.addModule(url);
-      const n = new AudioWorkletNode(ctx, 'lunar', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { bytes } });
-      await new Promise((ok, no) => { n.port.onmessage = ok; n.onprocessorerror = no; setTimeout(no, 6000); });
-      n.port.onmessage = ev => display(ev.data); n.onprocessorerror = () => { $('status').textContent = 'The sound engine stopped. Reload the page.'; }; node = n; n.connect(ctx.destination);
-    } catch (e) {
-      console.warn('No AudioWorklet, playing from the page', e); engine = core().open(bytes, ctx.sampleRate); const s = ctx.createScriptProcessor(4096, 0, 2);
-      s.onaudioprocess = ev => { const L = ev.outputBuffer.getChannelData(0), R = ev.outputBuffer.getChannelData(1); for (let i = 0; i < 4096; i += 128) { const [l, r] = engine.block(128); L.set(l, i); R.set(r, i); } display(engine.display()); };
-      s.connect(ctx.destination); window.keepAlive = s;
-    }
-    send({ t: 'preset', values: patch }); send({ t: 'bend', v: bend });
-  })();
-}
+//--- Running
 function showRunning() { const on = S.running; $('shell').dispatchEvent(new CustomEvent('gd-play', { detail: { playing: on } })); $('go').querySelector('span').textContent = on ? 'STOP' : 'PLAY'; $('go').querySelector('path').setAttribute('d', ICON[on ? 'stop' : 'play']); $('go').ariaPressed = on; drawMap(); }
-async function toggle() {
-  S.running = !S.running; if (!S.running) releaseAll(); showRunning();
-  try { await start(); send({ t: 'run', on: S.running }); } catch (e) { console.error(e); $('status').textContent = 'Sound could not start in this browser.'; }
-}
+function toggle() { S.running = !S.running; if (!S.running) releaseAll(); showRunning(); emit({ t: 'run', on: S.running }); }
 
 // A 5 by 7 dot matrix, one number per column, lowest bit on top
 const GLYPHS = Object.fromEntries([...'ABCDEFGHIJKLMNOPQRSTUVWXYZ -'].map((c, i) => [c, [[126,9,9,9,126],[127,73,73,73,54],[62,65,65,65,34],[127,65,65,65,62],[127,73,73,73,65],[127,9,9,9,1],[62,65,73,73,58],[127,8,8,8,127],[0,65,127,65,0],[32,64,65,63,1],[127,8,20,34,65],[127,64,64,64,64],[127,2,12,2,127],[127,4,8,16,127],[62,65,65,65,62],[127,9,9,9,6],[62,65,81,33,94],[127,9,25,41,70],[38,73,73,73,50],[1,1,127,1,1],[63,64,64,64,63],[31,32,64,32,31],[63,64,56,64,63],[99,20,8,20,99],[7,8,112,8,7],[97,81,73,69,67],[0,0,0,0,0],[8,8,8,8,8]][i]]));
@@ -107,19 +73,29 @@ function knob(d, i, name = d[1], size = 'm') {
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const cap = (label, on) => { const b = el('button', 'gd-button'); b.type = 'button'; b.append(el('span', '', label)); if (on !== undefined) b.ariaPressed = on; return b; };
 function toggleCap(d, i, labels, name, id, after) { const on = patch[i] > .5, b = cap(labels[on ? 1 : 0], on), show = () => { const v = patch[i] > .5; b.ariaPressed = v; b.firstChild.textContent = labels[v ? 1 : 0]; }; b.id = id; b.ariaLabel = name; b.onclick = () => { remember(); const v = patch[i] > .5 ? 0 : 1; setValue(i, v); show(); after?.(v); }; live.set(i, show); return explain(b, TEXT.get(d)); }
-function choice(d, i, id) { const w = el('label', 'gd-select'), s = el('select'); s.id = id; s.ariaLabel = d[1]; d[5].forEach((t, n) => s.add(new Option(t, n))); s.value = Math.round(patch[i]); s.onchange = () => { remember(); setValue(i, +s.value); }; live.set(i, () => { s.value = Math.round(patch[i]); }); w.append(s); return explain(w, TEXT.get(d)); }
+function choice(d, i, id, after) { const w = el('label', 'gd-select'), s = el('select'); s.id = id; s.ariaLabel = d[1]; d[5].forEach((t, n) => s.add(new Option(t, n))); s.value = Math.round(patch[i]); s.onchange = () => { remember(); setValue(i, +s.value); after?.(); }; live.set(i, () => { s.value = Math.round(patch[i]); after?.(); }); w.append(s); return explain(w, TEXT.get(d)); }
 function section(title, help, columns, items, { wide, head, extra = [], five } = {}) {
   const s = el('section', 'gd-section' + (wide ? ' wide' : '')), h = el('h3', '', title), g = el('div', 'grid' + (five ? ' five' : '')); g.style.setProperty('--n', columns); g.append(...items);
   const why = el('button', 'gd-button quiet why'); why.type = 'button'; why.ariaLabel = `About ${title}`; why.innerHTML = $('info').innerHTML; explain(why, SECTION_HELP[help]); why.onclick = () => { tipFor = why; showTip(why); }; h.append(why);
   if (head) { const w = el('div', 'head'); w.append(h, head); s.append(w); } else s.append(h); s.append(...extra); if (items.length) s.append(g); return s;
 }
 
+//--- Orbits: each drone has a ring, and a ring has its speed. Moving to another one means changing places with whoever is there
+const ORBIT = GLOBAL.orbitA[0], arrangement = () => { const v = patch.slice(ORBIT, ORBIT + DRONES).map(Math.round), ok = new Set(v).size === DRONES && v.every(x => x >= 0 && x < DRONES); return { rings: ok ? v : v.map((_, i) => i), speeds: v.map((_, i) => patch[base(i) + SWARM.speed[0]]) }; };
+function exchange(i, ring, { rings, speeds } = arrangement()) {
+  rings = [...rings]; speeds = [...speeds]; const j = rings.indexOf(ring); [rings[i], rings[j]] = [rings[j], rings[i]]; [speeds[i], speeds[j]] = [speeds[j], speeds[i]];
+  const put = (at, v) => { if (patch[at] === v) return; gesture(at, true); setValue(at, v); gesture(at, false); live.get(at)?.(); };
+  for (let k = 0; k < DRONES; k++) { put(ORBIT + k, rings[k]); put(base(k) + SWARM.speed[0], speeds[k]); }
+}
+function orbitList(i) { const w = choice(GLOBAL['orbit' + NAMES[i]], ORBIT + i, 'orbit'), s = w.firstChild; s.value = arrangement().rings[i]; s.onchange = () => { remember(); exchange(i, +s.value); drawMap(); }; return explain(w, HELP.global.orbit); }
+
 //--- Pages of controls
 function dronePage() {
   const i = S.drone, b = base(i), swarm = i < SWARMS, set = swarm ? SWARM : MACHINE, K = (k, n) => knob(set[k], b + set[k][0], n);
+  const mode = swarm ? 0 : Math.round(patch[b + MACHINE.mode[0]]), M = k => { const e = K(k); return mode ? explain(e, MODE_HELP[mode][k] ?? HELP.drone[k]) : e; };   // the same knobs do another job in each mode
   const power = toggleCap(set.on, b, ['OFF', 'ON'], `Drone ${NAMES[i]}`, 'power', () => { drawMap(); lights(); }), sound = [K('level'), K('note'), K('tone'), ...(swarm ? [K('tension'), K('spread')] : []), K('pan')];
-  const own = swarm ? Array.from({ length: 5 }, (_, n) => { const c = el('div', 'cell'); c.append(knob(SWARM.tune, b + 12 + n, `Osc ${n + 1}`), toggleCap(SWARM.play, b + 17 + n, ['MUTE', 'ON'], `Oscillator ${n + 1}`, 'osc' + n)); return c; }) : ['rate', 'fm', 'fmSlew', 'steps', 'am', 'noise'].map(k => K(k));
-  return [section(`${NAMES[i]}, ${swarm ? 'SWARM' : 'MACHINE'}`, swarm ? 'swarm' : 'machine', swarm ? 5 : 6, own, { wide: true, head: power, five: swarm }), section('SOUND', 'sound', sound.length, sound, { wide: true }), section('LIGHT', 'lightSide', 3, [K('lightLevel'), K('lightPitch'), K('lightTone')]), section('TIME', 'time', 3, [K('attack'), K('release'), K('speed')])];
+  const own = swarm ? Array.from({ length: 5 }, (_, n) => { const c = el('div', 'cell'); c.append(knob(SWARM.tune, b + 12 + n, `Osc ${n + 1}`), toggleCap(SWARM.play, b + 17 + n, ['MUTE', 'ON'], `Oscillator ${n + 1}`, 'osc' + n)); return c; }) : ['rate', 'fm', 'fmSlew', 'steps', 'am', 'noise'].map(M), head = el('div', 'tools'); if (!swarm) head.append(choice(MACHINE.mode, b + MACHINE.mode[0], 'machineMode', drawControls)); head.append(power);
+  return [section(`${NAMES[i]}, ${swarm ? 'SWARM' : 'MACHINE'}`, swarm ? 'swarm' : 'machine', swarm ? 5 : 6, own, { wide: true, head, five: swarm }), section('SOUND', 'sound', sound.length, sound, { wide: true }), section('LIGHT', 'lightSide', 3, [K('lightLevel'), K('lightPitch'), K('lightTone')]), section('TIME', 'time', 3, [K('attack'), K('release'), K('speed')], { head: orbitList(i) })];
 }
 function key(k) { return KEY_BASE + KEYS[k][0]; }
 const GK = (k, n) => knob(GLOBAL[k], GLOBAL[k][0], n), NK = (k, n) => knob(KEYS[k], key(k), n), sw = (k, label) => toggleCap(KEYS[k], key(k), [label, label], KEYS[k][1], k, () => { drawKeyboard(); settle(); });
@@ -136,7 +112,7 @@ const scaleName = () => Object.keys(SCALES).find(n => SCALES[n].every((x, i) => 
 function tuningPage() {
   const now = patch.slice(KEY_BASE, KEY_BASE + PLATES), w = el('label', 'gd-select'), s = el('select'); s.id = 'scale'; s.ariaLabel = 'Plate tuning';
   s.add(new Option('Own tuning', '')); for (const n of Object.keys(SCALES)) s.add(new Option(n, n)); s.value = scaleName(); w.append(s); explain(w, BUTTON_HELP.scale);
-  s.onchange = () => { const x = SCALES[s.value]; if (!x) return drawControls(); remember(); x.forEach((v, i) => setValue(KEY_BASE + i, v)); drawControls(); drawKeyboard(); $('scale').focus(); };
+  s.onchange = () => { const x = SCALES[s.value]; if (!x) return drawControls(); remember(); x.forEach((v, i) => setValue(KEY_BASE + i, v)); drawControls(); drawKeyboard(); };
   const cells = now.map((_, i) => { const c = el('div', 'cell'); c.append(knob(KEYS.pitch, KEY_BASE + i, String(i + 1), 's'), toggleCap(KEYS.enable, KEY_BASE + 12 + i, ['OFF', 'ON'], `Plate ${i + 1}`, 'plate' + i, v => { if (!v) latched.delete(i); sync(); drawKeyboard(); })); return c; });
   return [section('TUNING', 'tuning', 6, cells, { wide: true, extra: [w] })];
 }
@@ -145,7 +121,8 @@ function drawControls() { live.clear(); hideTip(); $('controls').replaceChildren
 function showDrone(i) { S.drone = i; S.page = 0; drawControls(); drawMap(); }
 
 //--- Orbit map: turns run clockwise from the top
-const map = $('map'), radius = i => 72 + i * 27.2, spot = (turn, r) => [240 + r * Math.sin(turn * 2 * Math.PI), 240 - r * Math.cos(turn * 2 * Math.PI)], each = f => Array.from({ length: DRONES }, (_, i) => f(i)).join('');
+let rings = Array.from({ length: DRONES }, (_, i) => i);
+const map = $('map'), GAP = 27.2, radius = i => 72 + rings[i] * GAP, spot = (turn, r) => [240 + r * Math.sin(turn * 2 * Math.PI), 240 - r * Math.cos(turn * 2 * Math.PI)], each = f => Array.from({ length: DRONES }, (_, i) => f(i)).join('');
 const angleOf = i => held?.i === i ? held.turn : S.running && shown ? shown[2 + i] : patch[base(i) + 8];
 let held = null;
 // The night side in ink, darker away from the light, with a clear ring around each drone. Replaces the design system's picture, whose light never turns
@@ -160,13 +137,14 @@ map.innerHTML = `<circle class="dark" cx="240" cy="240" r="220"/><path class="li
   + each(i => `<g class="h body" id="body${i}" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="359">${i < SWARMS ? '<circle class="f"/>' : '<rect class="f"/>'}<text text-anchor="middle" y="9.5">${NAMES[i]}</text><circle class="hit" r="22"/></g>`)
   + `<g class="h" id="core" tabindex="0" role="button" transform="translate(240 240)"><circle class="core" r="36"/><path class="ic" transform="translate(-16 -16) scale(2)"/><circle class="hit" r="40"/></g>`;
 function drawMap() {
+  rings = arrangement().rings;
   print.update(); mark();
   const light = patch[4]; $('day').setAttribute('transform', `rotate(${light * 360} 240 240)`); $('sun').setAttribute('transform', `rotate(${light * 360} 240 240) translate(240 8)`); $('sun').ariaValueNow = Math.round(light * 360) % 360;
   $('core').querySelector('.ic').setAttribute('d', ICON[S.running ? 'stop' : 'play']); $('core').setAttribute('aria-label', S.running ? 'Stop' : 'Play');
   for (let i = 0; i < DRONES; i++) {
     const g = $('body' + i), f = g.querySelector('.f'), b = base(i), on = patch[b] > .5 || padsDown.has(i), a = angleOf(i), c = .5 + .5 * Math.cos((a - light) * 2 * Math.PI), lit = c * c * (3 - 2 * c), r = 12 + 7 * patch[b + 1], [x, y] = spot(a, radius(i)); bodies[i] = { x: x - 240, y: y - 240, r };
     g.setAttribute('transform', `translate(${x.toFixed(2)} ${y.toFixed(2)})`); if (i < SWARMS) f.setAttribute('r', r); else for (const [k, q] of [['x', -r * .92], ['y', -r * .92], ['width', r * 1.84], ['height', r * 1.84]]) f.setAttribute(k, q);
-    g.style.setProperty('--sun', lit.toFixed(3)); g.classList.toggle('bright', on && lit > .5); g.classList.toggle('lit', on && lit > .5); g.classList.toggle('off', !on); g.classList.toggle('sel', i === S.drone); $('ring' + i).classList.toggle('sel', i === S.drone);
+    g.style.setProperty('--sun', lit.toFixed(3)); g.classList.toggle('bright', on && lit > .5); g.classList.toggle('lit', on && lit > .5); g.classList.toggle('off', !on); g.classList.toggle('sel', i === S.drone); $('ring' + i).setAttribute('r', radius(i)); $('ring' + i).classList.toggle('sel', i === S.drone);
     g.setAttribute('aria-label', `Drone ${NAMES[i]}${on ? '' : ', off'}`); g.ariaValueNow = Math.round(a * 360) % 360;
   }
 }
@@ -175,17 +153,20 @@ let over = -1;
 function mark() { for (let i = 0; i < DRONES; i++) $('body' + i).classList.toggle('hand', held ? held.i === i : over === i || [...touching.values()].some(t => t.kind === 'pad' && t.i === i)); }
 map.onpointerover = e => { over = +(e.target.closest('.body')?.id.slice(4) ?? -1); mark(); };
 function select(i) { if (S.drone !== i || S.page) showDrone(i); }
-const turnAt = e => { const r = map.getBoundingClientRect(), s = Math.min(r.width, r.height) / 480, x = (e.clientX - r.left - r.width / 2) / s, y = (e.clientY - r.top - r.height / 2) / s; return (Math.atan2(x, -y) / (2 * Math.PI) + 1) % 1; };
-function move(i, turn) { turn = (turn + 1) % 1; if (i < 0) { setValue(4, turn); } else { setValue(base(i) + 8, turn); send({ t: 'turn', i, v: turn }); } }
-map.onpointerdown = e => { const g = e.target.closest('.h'); if (!g || g.id === 'core' || e.button) return; e.preventDefault(); g.focus({ focusVisible: false }); map.setPointerCapture(e.pointerId); const i = g.id === 'sun' ? -1 : +g.id.slice(4); if (i >= 0) select(i); held = { i, turn: i < 0 ? patch[4] : angleOf(i), from: turnAt(e), moved: false }; held.start = held.turn; };
-map.onpointermove = e => { if (!held) return; const d = turnAt(e) - held.from; if (!held.moved) { if (Math.abs(d) < .004) return; held.moved = true; remember(); gesture(held.i < 0 ? 4 : base(held.i) + 8, true); } held.turn = (held.start + d + 2) % 1; move(held.i, held.turn); drawMap(); };
+const pointAt = e => { const r = map.getBoundingClientRect(), s = Math.min(r.width, r.height) / 480; return [(e.clientX - r.left - r.width / 2) / s, (e.clientY - r.top - r.height / 2) / s]; };
+const turnAt = e => { const [x, y] = pointAt(e); return (Math.atan2(x, -y) / (2 * Math.PI) + 1) % 1; }, farAt = e => Math.hypot(...pointAt(e));
+function move(i, turn) { turn = (turn + 1) % 1; if (i < 0) { setValue(4, turn); } else { setValue(base(i) + 8, turn); emit({ t: 'turn', i, v: turn }); } }
+map.onpointerdown = e => { const g = e.target.closest('.h'); if (!g || g.id === 'core' || e.button) return; e.preventDefault(); g.focus({ focusVisible: false }); map.setPointerCapture(e.pointerId); const i = g.id === 'sun' ? -1 : +g.id.slice(4); if (i >= 0) select(i); held = { i, turn: i < 0 ? patch[4] : angleOf(i), from: turnAt(e), moved: false }; held.start = held.turn; if (i >= 0) { held.before = arrangement(); held.off = farAt(e) - radius(i); } };
+// A drone leaves its ring when the hand is clearly nearer to another, and goes back home on the way
+const ringUnder = e => { const x = (farAt(e) - held.off - 72) / GAP, now = rings[held.i]; return Math.abs(x - now) > .7 ? clamp(Math.round(x), 0, DRONES - 1) : now; };
+map.onpointermove = e => { if (!held) return; const d = turnAt(e) - held.from, ring = held.i < 0 ? 0 : ringUnder(e), leaves = held.i >= 0 && ring !== rings[held.i]; if (!held.moved) { if (Math.abs(d) < .004 && !leaves) return; held.moved = true; remember(); gesture(held.i < 0 ? 4 : base(held.i) + 8, true); } held.turn = (held.start + d + 2) % 1; move(held.i, held.turn); if (leaves) exchange(held.i, ring, held.before); drawMap(); };
 map.onpointerup = map.onpointercancel = () => { if (held?.moved) gesture(held.i < 0 ? 4 : base(held.i) + 8, false); if (held?.i === -1 && held.moved && S.page === 1) drawControls(); held = null; drawMap(); };
-$('core').onclick = toggle; $('core').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } };
-map.onkeydown = e => { const g = e.target.closest('.h'); if (!g || g.id === 'core') return; const i = g.id === 'sun' ? -1 : +g.id.slice(4), s = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (i >= 0 && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); return select(i); } if (!s) return; e.preventDefault(); remember(); move(i, (i < 0 ? patch[4] : angleOf(i)) + s / 72); if (i < 0 && S.page === 1) drawControls(); drawMap(); };
+$('core').onclick = toggle; $('core').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); toggle(); } };
+map.onkeydown = e => { const g = e.target.closest('.h'); if (!g || g.id === 'core') return; const i = g.id === 'sun' ? -1 : +g.id.slice(4), s = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (i >= 0 && e.key === 'Enter') { e.preventDefault(); return select(i); } if (!s) return; e.preventDefault(); if (i >= 0 && e.shiftKey && /Up|Down/.test(e.key)) { const to = clamp(rings[i] + s, 0, DRONES - 1); if (to !== rings[i]) { remember(); exchange(i, to); drawMap(); } return; } remember(); move(i, (i < 0 ? patch[4] : angleOf(i)) + s / 72); if (i < 0 && S.page === 1) drawControls(); drawMap(); };
 const bars = [0, 1].map(() => { const c = el('span'); c.append(...Array.from({ length: 10 }, () => el('i'))); $('meter').append(c); return [...c.children]; }), level = [0, 0];
 function drawMeter() { bars.forEach((c, k) => { const n = level[k] < .001 ? 0 : clamp(Math.round(10 + 20 * Math.log10(level[k]) / 4.5), 0, 10); c.forEach((b, i) => b.classList.toggle('on', 9 - i < n)); }); }
 function display(d) {
-  if (d === 'ready') return; shown = d; for (const k of [0, 1]) level[k] = Math.max(d[k], level[k] * .88);
+  shown = d; for (const k of [0, 1]) level[k] = Math.max(d[k], level[k] * .88);
   if (!display.pending) { display.pending = true; requestAnimationFrame(() => { display.pending = false; drawMeter(); if (S.running && !still.matches) drawMap(); }); }
 }
 
@@ -210,14 +191,14 @@ function lights() {
 function sync(press = .7) {
   const want = new Set(latched), pad = new Set(); for (const t of touching.values()) { if (t.kind === 'plate' && !t.latch) want.add(t.i); if (t.kind === 'pad' && !t.latch) pad.add(t.i); }
   for (const i of [...want]) if (patch[KEY_BASE + 12 + i] < .5) want.delete(i);
-  for (const i of sounding) if (!want.has(i)) { sounding.delete(i); send({ t: 'key', i, on: false }); }
-  for (const i of want) if (!sounding.has(i)) { sounding.add(i); send({ t: 'key', i, on: true, v: press }); }
-  for (const i of padsDown) if (!pad.has(i)) { padsDown.delete(i); send({ t: 'pad', i, on: false }); }
-  for (const i of pad) if (!padsDown.has(i)) { padsDown.add(i); send({ t: 'pad', i, on: true }); }
-  if (host) { const mask = [...latched].reduce((m, i) => m | 1 << i, 0); if (mask !== sync.mask) emit({ t: 'latched', mask: sync.mask = mask }); }
+  for (const i of sounding) if (!want.has(i)) { sounding.delete(i); emit({ t: 'key', i, on: false }); }
+  for (const i of want) if (!sounding.has(i)) { sounding.add(i); emit({ t: 'key', i, on: true, v: press }); }
+  for (const i of padsDown) if (!pad.has(i)) { padsDown.delete(i); emit({ t: 'pad', i, on: false }); }
+  for (const i of pad) if (!padsDown.has(i)) { padsDown.add(i); emit({ t: 'pad', i, on: true }); }
+  { const mask = [...latched].reduce((m, i) => m | 1 << i, 0); if (mask !== sync.mask) emit({ t: 'latched', mask: sync.mask = mask }); }
   lights();
 }
-async function press(id, kind, i, v = .7) {
+function press(id, kind, i, v = .7) {
   if (kind === 'pad' && flag('holdDrones')) {
     touching.set(id, { kind, i, latch: true }); remember();
     const on = patch[base(i)] > .5; setValue(base(i), on && S.running ? 0 : 1); if (!S.running) toggle(); showDrone(i); return lights();
@@ -225,26 +206,28 @@ async function press(id, kind, i, v = .7) {
   const latch = kind === 'plate' && flag('holdNotes'); touching.set(id, { kind, i, latch });
   if (latch && patch[KEY_BASE + 12 + i] > .5) { if (latched.has(i)) latched.delete(i); else latched.add(i); }
   if (kind === 'pad') showDrone(i);
-  await start().catch(e => { console.error(e); $('status').textContent = 'Sound could not start in this browser.'; }); sync(v);
+  sync(v);
 }
 function lift(id) { if (touching.delete(id)) sync(); }
-function releaseAll() { touching.clear(); latched.clear(); sync(); if (host) emit({ t: 'release' }); if (bend && !flag('bendStays')) setBend(0); }
+function releaseAll() { touching.clear(); latched.clear(); sync(); emit({ t: 'release' }); if (bend && !flag('bendStays')) setBend(0); }
 const under = e => { const b = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-plate],[data-pad]'); if (!b) return null; const r = b.getBoundingClientRect(); return { kind: b.dataset.pad ? 'pad' : 'plate', i: +(b.dataset.pad ?? b.dataset.plate), v: clamp(.1 + (e.clientY - r.top) / r.height * .95, .1, 1) }; };
 for (const box of [pads, plates]) {
   box.onpointerdown = e => { const u = under(e); if (!u || e.button) return; e.preventDefault(); box.setPointerCapture(e.pointerId); press(e.pointerId, u.kind, u.i, u.v); };
-  box.onpointermove = e => { const t = touching.get(e.pointerId); if (!t) return; const u = under(e); if (!u || u.kind !== t.kind) return; if (u.i !== t.i && !t.latch) { t.i = u.i; sync(u.v); } else if (u.i === t.i && t.kind === 'plate' && sounding.has(t.i)) send({ t: 'key', i: t.i, on: true, v: u.v }); };
+  box.onpointermove = e => { const t = touching.get(e.pointerId); if (!t) return; const u = under(e); if (!u || u.kind !== t.kind) return; if (u.i !== t.i && !t.latch) { t.i = u.i; sync(u.v); } else if (u.i === t.i && t.kind === 'plate' && sounding.has(t.i)) emit({ t: 'key', i: t.i, on: true, v: u.v }); };
   box.onpointerup = box.onpointercancel = e => lift(e.pointerId);
-  box.onkeydown = e => { const b = e.target.closest('[data-plate],[data-pad]'); if (!b || e.repeat || (e.key !== 'Enter' && e.key !== ' ')) return; e.preventDefault(); press('focus', b.dataset.pad ? 'pad' : 'plate', +(b.dataset.pad ?? b.dataset.plate)); };
-  box.onkeyup = e => { if (e.key === 'Enter' || e.key === ' ') lift('focus'); };
+  box.onkeydown = e => { const b = e.target.closest('[data-plate],[data-pad]'); if (!b || e.repeat || e.key !== 'Enter') return; e.preventDefault(); press('focus', b.dataset.pad ? 'pad' : 'plate', +(b.dataset.pad ?? b.dataset.plate)); };
+  box.onkeyup = e => { if (e.key === 'Enter') lift('focus'); };
 }
 pads.onpointerover = e => { const b = e.target.closest('[data-pad]'); if (b) { over = +b.dataset.pad; mark(); } };
 map.onpointerleave = pads.onpointerleave = () => { over = -1; mark(); };
-const CODES = ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY', 'KeyU', 'KeyI', 'KeyO', 'KeyP', 'BracketLeft', 'BracketRight'];
-addEventListener('keydown', e => { if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || $('about-lunar').open || e.target.tagName === 'SELECT') return; const n = CODES.indexOf(e.code), d = /^Digit[1-6]$/.test(e.code) ? +e.code[5] - 1 : -1; if (n < 0 && d < 0) return; e.preventDefault(); press(e.code, d < 0 ? 'plate' : 'pad', d < 0 ? n : d); });
-addEventListener('keyup', e => lift(e.code)); addEventListener('blur', () => { touching.clear(); sync(); });
+// The letters and the space bar belong to the host: a menu gives the keyboard back once something is chosen, or at the first key if it was closed without choosing.
+// Never preventDefault here: that would also keep the key from the host. The controls of the panel answer to Enter and the arrows
+addEventListener('change', e => { if (e.target.matches('select')) e.target.blur(); }, true);
+addEventListener('keydown', e => { if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey && e.target.matches?.('select, button')) e.target.blur(); }, true);
+addEventListener('blur', () => { touching.clear(); sync(); });
 
 const strip = $('bend');
-function setBend(v) { bend = Math.abs(v) < .02 ? 0 : clamp(v, -1, 1); send({ t: 'bend', v: bend }); drawBend(); }
+function setBend(v) { bend = Math.abs(v) < .02 ? 0 : clamp(v, -1, 1); emit({ t: 'bend', v: bend }); drawBend(); }
 function drawBend() { const st = bend * patch[key('bendRange')], t = (st > 0 ? '+' : '') + st.toFixed(2) + ' st'; strip.style.setProperty('--p', (bend + 1) / 2); print.update(); strip.querySelector('span').textContent = strip.ariaValueText = t; strip.ariaValueNow = Math.round(bend * 100); }
 const bendAt = e => { const r = strip.getBoundingClientRect(); setBend((e.clientX - r.left - r.width / 2) / (r.width / 2 - 18)); };
 strip.onpointerdown = e => { if (e.button) return; e.preventDefault(); strip.setPointerCapture(e.pointerId); bendAt(e); }; strip.onpointermove = e => { if (strip.hasPointerCapture(e.pointerId)) bendAt(e); };
@@ -259,7 +242,7 @@ $('release').onclick = releaseAll;
 
 //--- Page
 async function copyPatch() { const text = JSON.stringify({ instrument: 'Lunar', preset: PRESETS[S.preset].name, values: plain(patch) }); try { await navigator.clipboard.writeText(text); $('status').textContent = 'Patch copied'; } catch { $('status').textContent = 'Copy was blocked'; } setTimeout(() => { $('status').textContent = ''; }, 2500); }
-$('info').onclick = () => $('about-lunar').showModal(); $('close').onclick = () => $('about-lunar').close(); $('profile').onclick = e => { if (host) { e.preventDefault(); emit({ t: 'profile' }); } }; $('about-lunar').onclick = e => { if (e.target === e.currentTarget) e.currentTarget.close(); };
+$('info').onclick = () => $('about-lunar').showModal(); $('close').onclick = () => $('about-lunar').close(); $('profile').onclick = e => { e.preventDefault(); emit({ t: 'profile' }); }; $('about-lunar').onclick = e => { if (e.target === e.currentTarget) e.currentTarget.close(); };
 PAGES.forEach(([name], i) => { const b = cap(name, i === 0); b.onclick = () => { S.page = i; drawControls(); }; explain(b, PAGE_HELP[i]); $('tabs').append(b); });
 $('go').querySelector('path').setAttribute('d', ICON.play);
 for (const id of ['prev', 'next', 'go', 'core', 'meter', 'info', 'undo', 'reset', 'octDown', 'octUp', 'release', 'bend', 'sun']) explain($(id), BUTTON_HELP[id]);
@@ -268,8 +251,8 @@ for (let i = 0; i < DRONES; i++) explain($('body' + i), BUTTON_HELP[i < SWARMS ?
 function draw() { drawControls(); drawMap(); drawKeyboard(); settle(); }
 PRESETS.forEach((p, i) => $('preset').add(new Option(p.name, i)));
 $('preset').onchange = e => loadPreset(+e.target.value); $('prev').onclick = () => loadPreset(S.preset - 1); $('next').onclick = () => loadPreset(S.preset + 1); $('go').onclick = toggle;
-$('undo').onclick = () => { const v = undo.pop(); if (!v) return; [S.preset, patch] = v; showPreset(); $('undo').disabled = !undo.length; sendPatch(false); changed(); draw(); };
-$('reset').onclick = () => { remember(); patch = original(); delete edits[S.preset]; save(); sendPatch(true); draw(); };
+$('undo').onclick = () => { const v = undo.pop(); if (!v) return; [S.preset, patch] = v; showPreset(); $('undo').disabled = !undo.length; sendPatch(false); draw(); };
+$('reset').onclick = () => { remember(); patch = original(); sendPatch(true); draw(); };
 
 //--- Plugin
 // The host sends { hello } once, then { set: [index, value, ...], preset, running, midi, display } whenever something moves
@@ -287,5 +270,5 @@ function fromHost(m) {
 }
 // The panel is drawn for 1210 by 834 and scaled to the plugin window; small windows get the stacked layout instead
 function fit() { const s = Math.min(innerWidth / 1210, innerHeight / 834), on = s >= .55, x = $('shell').style; document.documentElement.classList.toggle('fitted', on); x.transform = on ? `scale(${s})` : ''; x.width = on ? innerWidth / s + 'px' : ''; }
-if (host) { document.documentElement.classList.add('plugin'); addEventListener('resize', fit); fit(); host.addEventListener('lunar', fromHost); emit({ t: 'hello' }); } else loadPreset(S.preset);
+document.documentElement.classList.add('plugin'); addEventListener('resize', fit); fit(); host.addEventListener('lunar', fromHost); emit({ t: 'hello' });
 }

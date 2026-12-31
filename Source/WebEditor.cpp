@@ -12,9 +12,6 @@ std::optional<juce::WebBrowserComponent::Resource> serve (const juce::String& pa
     const auto name = path == "/" ? juce::String ("index.html") : path.fromLastOccurrenceOf ("/", false, false);
     const auto mime = name.endsWith (".html") ? "text/html" : name.endsWith (".css") ? "text/css" : "text/javascript";
 
-    // The browser version's own engine. The plugin has its own, so the page gets an empty script.
-    if (name == "engine.js" || name == "core.js")
-        return juce::WebBrowserComponent::Resource { { std::byte { '\n' } }, mime };
 
     for (int i = 0; i < LunarPanelData::namedResourceListSize; ++i)
         if (name == LunarPanelData::originalFilenames[i])

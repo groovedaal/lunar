@@ -1,13 +1,15 @@
-// Lunar engine by Groovedaal. Plain C++17, no dependencies: the same file
-// is compiled to WebAssembly for the browser and, later, into the plugin.
+// Lunar engine by Groovedaal. Plain C++17, no dependencies.
 //
 // Six drones circle a centre at different speeds. A light shines from one side:
 // the more light a drone receives, the louder, brighter or higher it can become.
 #pragma once
+#include "Recordings.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 namespace lunar {
@@ -17,11 +19,12 @@ constexpr float kPi = 3.14159265358979f, kTau = 2 * kPi;
 
 enum Global { GAIN, ROOT, PERIOD, DEPTH, LIGHT, DRIFT,
               CUT_L, RES_L, MODE_L, CUT_R, RES_R, MODE_R, SWEEP, SWEEP_TIME,
-              DRIVE, DRIVE_MIX, SPACE, DECAY, SHIMMER, SPACE_TONE, kGlobals };
+              DRIVE, DRIVE_MIX, SPACE, DECAY, SHIMMER, SPACE_TONE,
+              ORBIT };   // six slots: the ring of each drone, counted from the centre. Only the map uses it
 // Shared by all drones, then five tunings and five switches (swarms) or the machine controls
 enum DroneParam { ON, LEVEL, PAN, NOTE, TONE, ATTACK, RELEASE, SPEED, PHASE, LIGHT_LEVEL, LIGHT_PITCH, LIGHT_TONE,
                   TUNE = 12, PLAY = 17, TENSION = 22, SPREAD = 23,
-                  RATE = 12, FM = 13, FM_SLEW = 14, AM = 15, STEPS = 16, NOISE = 17, kDroneParams = 24 };
+                  RATE = 12, FM = 13, FM_SLEW = 14, AM = 15, STEPS = 16, NOISE = 17, MODE = 18, kDroneParams = 24 };
 // Keyboard: twelve plates, each with its own pitch and switch
 constexpr int kPlates = 12, kDroneBase = 32, kKeyBase = kDroneBase + kDrones * kDroneParams;
 enum KeyParam { PITCH = kKeyBase, ENABLE = PITCH + kPlates, HOLD_DRONES = ENABLE + kPlates, KEY_MODE, KEY_LEVEL, KEY_SHAPE, KEY_SUB, KEY_TONE,
@@ -30,9 +33,10 @@ enum KeyMode { PlayNotes, MoveDrones, PlayAndMove };
 
 inline bool isDiscrete (int i)
 {
-    if (i < kDroneBase) return i == MODE_L || i == MODE_R;
+    if (i < kDroneBase) return i == MODE_L || i == MODE_R || (i >= ORBIT && i < ORBIT + kDrones);
     if (i >= kKeyBase) return i >= ENABLE && i <= KEY_MODE;
-    return (i - kDroneBase) % kDroneParams == ON;
+    const int d = (i - kDroneBase) / kDroneParams, k = (i - kDroneBase) % kDroneParams;
+    return k == ON || (d >= kSwarms && k == MODE);
 }
 
 inline float clamp (float x, float a, float b) { return x < a ? a : x > b ? b : x; }
@@ -141,10 +145,21 @@ inline float blep (float t, float dt)
     return 0;
 }
 
+// A piece of a recording, from a few milliseconds to a whole strike
+struct Grain
+{
+    const Recording* tape = nullptr;                                    // null when it is free
+    double at = 0; float step = 0, left = 0, right = 0;                 // where it reads, how fast, and how loud on each side
+    float age = 0, ages = 0, edge = 0.5f;                               // in a cloud: it swells and goes, with these parts of its life at each end
+    bool struck = false; float level = 0, soft = 0;                     // or it is struck, and rings
+};
+
 struct Drone {
     float angle = 0, light = 0, amp = 0, env = 0, tone[2] {};
     float phase[kOscs] {}, last[kOscs] {}; Wander wander[kOscs], swell;                  // swarm
     float clock = 0, osc = 0, held = 0, bend = 0, sub = 0, hiss[2] {}; bool high = false; // machine
+    static constexpr int kGrains = 24;                                                    // the other sounds of a machine
+    Grain grains[kGrains]; int mode = 0, step = 0, head = 0, clip[2] { -1, -1 }; float duck = 1, leap = 0, wait = 0, from[2] {}, scan[2] { -1, -1 }, pace[2] {};
 };
 
 // One voice per plate, so held chords never steal from each other
@@ -162,6 +177,8 @@ public:
         sr = (float) rate; space.prepare (sr);
         for (auto& d : drones) for (int i = 0; i < kOscs; ++i) { d.phase[i] = rnd.uni(); d.wander[i].to = rnd.bi(); d.wander[i].x = rnd.uni(); }
     }
+    // The contents of Source/recordings.wav, which must outlive the engine. Without it only Signal sounds
+    void load (const void* wav, size_t bytes) { tape = wav != nullptr && bytes >= 44 + (size_t) kTapeLength * 2 ? static_cast<const char*> (wav) + 44 : nullptr; }
     void snap() { p = target; for (int i = 0; i < kDrones; ++i) drones[i].angle = at (i, PHASE); }
     // New settings glide in over a few seconds; the drones jump to their new places, unheard
     void place() { morph = 1; for (int i = 0; i < kDrones; ++i) drones[i].angle = target[(size_t) index (i, PHASE)]; }
@@ -179,7 +196,7 @@ public:
     void process (float* L, float* R, int n) { for (int i = 0; i < n; i += kTick) tick (L + i, R + i, std::min (kTick, n - i)); }
 
 private:
-    float sr = 48000; Random rnd; Space space; bool running = false, pads[kDrones] {};
+    float sr = 48000; const char* tape = nullptr; Random rnd; Space space; bool running = false, pads[kDrones] {};
     float bendTo = 0, bendNow = 0, shift = 0, vibPhase = 0, droneBend = 0; int lastKey = -1;
     DirtyFilter filter[2]; Wander sweep[2]; float lastIn[2] {}, dcX[2] {}, dcY[2] {}, limiter = 1, morph = 0;
 
@@ -217,7 +234,7 @@ private:
 
         const float note = p[ROOT] + at (i, NOTE) + droneBend, rise = depth * at (i, LIGHT_PITCH) * d.light;
         float l[kTick] {}, r[kTick] {};
-        if (i < kSwarms) swarm (i, d, note, rise, l, r, n); else machine (i, d, note + rise, l, r, n);
+        if (i < kSwarms) swarm (i, d, note, rise, l, r, n); else machines (i, d, note + rise, l, r, n);
 
         const float bright = clamp (at (i, TONE) + depth * at (i, LIGHT_TONE) * (d.light - 0.5f), 0, 1);
         const float g = 1 - std::exp (-kTau * std::min (0.4f, 60 * std::pow (260.f, bright) / sr));
@@ -248,6 +265,184 @@ private:
                 d.last[o] += 0.2f * (y - d.last[o]); L[s] += y * gl; R[s] += y * gr;
             }
         }
+    }
+
+    // Another mode comes in through a short silence, so that it never clicks
+    void machines (int i, Drone& d, float note, float* L, float* R, int n)
+    {
+        const int want = std::clamp ((int) std::lround (at (i, MODE)), 0, kModes - 1);
+        if (want != d.mode && (d.amp <= 0 || d.duck <= 0))
+        {
+            d.mode = want; if (want != Signal) d.clock = 1;   // the first beat comes at once
+            for (auto& g : d.grains) g.tape = nullptr;
+            d.clip[0] = d.clip[1] = -1; d.scan[0] = d.scan[1] = -1; d.wait = 0;
+        }
+        if (d.mode == Signal) machine (i, d, note, L, R, n); else recorded (i, d, note, L, R, n);
+        const float to = want == d.mode ? 1.f : 0.f; if (d.duck == to) return;
+        const float move = (to > d.duck ? 1.f : -1.f) / (0.015f * sr);
+        for (int s = 0; s < n; ++s) { d.duck = clamp (d.duck + move, 0, 1); L[s] *= d.duck; R[s] *= d.duck; }
+    }
+
+    float sample (const Recording& r, int i) const
+    {
+        if (i < 0 || i >= r.length) return 0;
+        int16_t v; std::memcpy (&v, tape + 2 * (r.start + i), 2); return (float) v * (1.f / 32768.f);
+    }
+
+    // One of the recordings of a sound, sooner one near the note, so that voices and strings keep their size
+    int pick (int mode, bool rough, int kind, float note)
+    {
+        int best = -1; float least = 1e9f;
+        for (int k = 0; k < (int) std::size (kRecordings); ++k)
+        {
+            const auto& r = kRecordings[k]; if (r.mode != mode || r.rough != rough || (kind >= 0 && r.kind != kind)) continue;
+            float score = std::fabs (note - r.note) + 10 * rnd.uni();
+            if (score < least) { least = score; best = k; }
+        }
+        return best;
+    }
+
+    // Starts a grain at a place of its recording, in samples of the tape. Without a free one, it is left out
+    Grain* sow (Drone& d, int clip, double at, float note, float gain, float side)
+    {
+        if (clip < 0) return nullptr;
+        for (auto& g : d.grains)
+            if (g.tape == nullptr)
+            {
+                const auto& r = kRecordings[clip]; g = {}; g.at = clamp ((float) at, 0, (float) r.length - 8); g.tape = &r;
+                g.step = clamp (std::exp2 ((note - r.note) / 12), 0.05f, 6) * (float) r.rate / sr;
+                g.left = gain * std::sqrt (1 - side); g.right = gain * std::sqrt (1 + side); return &g;
+            }
+        return nullptr;
+    }
+
+    // Real recordings, played as clouds of short overlapping pieces or struck whole. The same six controls drive all of them
+    void recorded (int i, Drone& d, float note, float* L, float* R, int n)
+    {
+        if (tape == nullptr) return;
+        static const float leaps[8] { -12, -4.98f, 3.16f, 4.98f, 7.02f, 12, 14.04f, 19.02f };                 // pure intervals, so chance stays in tune
+        static const float loud[kModes] { 0, 1.7f, 1.2f, 1.4f, 2.1f, 1.3f, 1.6f, 1.8f, 1.5f, 1.8f };
+        const int mode = d.mode; const float drift = p[DRIFT], fm = at (i, FM), slew = at (i, FM_SLEW), smooth = slew * slew, am = at (i, AM), steps = at (i, STEPS), noise = at (i, NOISE);
+        const float hertz = at (i, RATE) * (1 + 0.1f * drift * d.wander[0].tick (rnd, sr / kTick * 3)), time = (float) n / sr;
+        const auto chance = [&] { return rnd.uni() < steps ? leaps[rnd.next() >> 29] : 0.f; };
+        const auto rough = [&] { return rnd.uni() < noise; };
+        note += 0.15f * drift * d.wander[1].tick (rnd, sr / kTick * 4);
+
+        d.clock += hertz * time; const bool beat = d.clock >= 1; if (beat) d.clock = wrap (d.clock);
+        const bool high = d.clock < 0.5f; d.bend += (1 - std::exp (-time / (0.0004f + 0.6f * smooth))) * ((high ? fm : 0) - d.bend);
+        if (beat && mode != Drops) d.leap = chance();
+
+        const bool struck = mode == Bell || mode == Drops; float length = 0, gate = 1;
+        if (mode == Bell && beat)
+        {
+            const float own = note + d.leap, side = 0.35f * rnd.bi();
+            for (int k = 0; k < 3; ++k)                                                                       // the bell, a softer one behind it, and the metal around them
+            {
+                const float gain = k == 2 ? noise : (k == 1 ? 0.35f : 1) * (1 - 0.7f * noise), to = own + (k == 1 ? 0.07f * rnd.bi() - 12 : 0); if (gain < 0.01f) continue;
+                if (auto* g = sow (d, pick (Bell, k == 2, -1, to), 0, to, gain * (0.75f + 0.25f * rnd.uni()), k == 1 ? -side : side)) { g->struck = true; g->level = 1; }
+            }
+        }
+        else if (mode == Drops && rnd.uni() < hertz * time)                                                   // drops fall when they like: CLOCK is the average
+        {
+            const bool rain = rough(); const float to = note + chance() + rnd.bi() * (0.3f + drift); const int clip = pick (Drops, rain, -1, to);
+            const double place = rain && clip >= 0 ? rnd.uni() * 0.8f * (float) kRecordings[clip].length : 0;
+            if (auto* g = sow (d, clip, place, to, 0.3f + 0.7f * rnd.uni(), 0.8f * rnd.bi())) { g->struck = true; g->level = 1; }
+        }
+        else if (mode == Voice && noise > 0.97f)                                                              // with NOISE all the way up, the men of the throat come out
+        {
+            const float breath = std::min (0.25f + 11 * slew, std::max (0.25f, 3 / hertz)); d.wait -= time;
+            for (; d.wait <= 0; d.wait += length / 9 * (0.4f + 1.2f * rnd.uni()))
+            {
+                const float who = rnd.uni(), to = note + (note > 53 ? (who < 0.65f ? -12.f : 0.f) : who < 0.2f ? 7.02f : who < 0.35f ? 12.f : 0.f) + rnd.bi() * (0.03f + 0.12f * drift);
+                const int clip = pick (Voice, true, 1, to); length = breath; if (clip < 0) break;
+                const auto& r = kRecordings[clip]; const float whole = (float) r.length / (float) r.rate / std::exp2 ((to - r.note) / 12); length = std::min (breath, whole);
+                if (auto* g = sow (d, clip, (1 - length / whole) * rnd.uni() * (float) r.length, to, 0.5f + 0.4f * rnd.uni(), 0.85f * rnd.bi())) { g->ages = length; g->edge = 0.25f; }
+            }
+            gate = high ? 1 : 1 - am;
+        }
+        else if (mode == Voice)                                                                               // every beat, a deep man's voice starts a whole om. A short one is taken from the middle, so it still closes from "o" to "m"
+        {
+            const auto low = [] (float to) { while (to > 50) to -= 12; return to; };                          // sung any higher, he would turn into a gnome
+            int singing = 0; for (const auto& g : d.grains) singing += g.tape != nullptr;
+            if (beat && singing < 8)
+            {
+                const float own = low (note + d.leap), whole = 1.5f + 30 * smooth;
+                for (int k = 0; k < 3; ++k)                                                                   // the voice, the same man at the other side, and breathing
+                {
+                    const float gain = k == 2 ? 0.5f * noise : (k == 1 ? 0.45f : 1) * (1 - 0.7f * noise); if (gain < 0.01f) continue;
+                    const float to = own + (k == 1 && own > 45 && rnd.uni() < 0.4f ? -12 : 0) + rnd.bi() * (0.02f + 0.08f * drift); const int clip = pick (Voice, k == 2, 0, to); if (clip < 0) continue;
+                    const auto& r = kRecordings[clip]; const float all = (float) r.length / (float) r.rate / std::exp2 ((to - r.note) / 12), length = std::min (whole * (k == 1 ? 0.8f : 1), all);
+                    if (auto* g = sow (d, clip, (k == 2 ? 0 : std::max (0.f, 0.66f - 0.65f * length / all)) * (float) r.length, to, gain, k == 0 ? 0.15f * rnd.bi() : (k == 1 ? 0.7f : 0.4f) * (rnd.uni() < 0.5f ? -1.f : 1.f)))
+                    { g->ages = length; g->edge = clamp (0.5f / length, 0.02f, 0.3f); }
+                }
+            }
+            gate = high ? 1 : 1 - am;
+        }
+        else if (mode == Strings)
+        {
+            if (beat || d.clip[0] < 0) for (int& c : d.clip) c = pick (Strings, false, -1, note);             // another bow
+            length = 0.09f + 0.6f * slew; d.wait -= time;
+            for (; d.wait <= 0; d.wait += length / 10 * (0.5f + rnd.uni()))
+            {
+                const bool raw = rough(); const float to = note + (rnd.uni() < 0.5f ? d.leap : 0) + rnd.bi() * (0.05f + 0.12f * drift);
+                const int clip = raw ? pick (Strings, true, -1, to) : d.clip[rnd.next() >> 31];
+                if (clip < 0) continue;
+                const float reach = std::exp2 ((to - kRecordings[clip].note) / 12) * length * kTapeRate, room = std::max (0.f, (float) kRecordings[clip].length - reach);
+                if (auto* g = sow (d, clip, rnd.uni() * room, to, 0.7f + 0.3f * rnd.uni(), 0.75f * rnd.bi())) g->ages = length;
+            }
+            gate = high ? 1 : 1 - am;
+        }
+        else if (mode == Motor)                                                                               // a closed groove: every beat returns to the same place of the tape
+        {
+            if (beat || d.clip[0] < 0)
+            {
+                for (int k = 0; k < 2; ++k)
+                    if (d.clip[k] < 0 || rnd.uni() < 0.04f + 0.4f * steps) { d.clip[k] = pick (Motor, false, -1, note); d.from[k] = rnd.uni() * 0.7f * (float) kRecordings[d.clip[k]].length; }
+                d.scan[0] = 0;
+            }
+            d.scan[0] += time * kTapeRate; length = 0.06f + 0.22f * slew; d.wait -= time;
+            for (; d.wait <= 0; d.wait += length / 9 * (0.5f + rnd.uni()))
+            {
+                d.head ^= 1; const bool raw = rough(); const int clip = raw ? pick (Motor, true, -1, note) : d.clip[d.head]; const float size = (float) kRecordings[clip].length;
+                const float place = (raw ? rnd.uni() * size : d.from[d.head] + d.scan[0]) + rnd.bi() * 0.012f * kTapeRate;
+                const float to = note + d.leap + (rnd.uni() < 0.3f ? -12 : 0) + rnd.bi() * (0.1f + 0.2f * drift);  // the lower ones give it weight
+                if (auto* g = sow (d, clip, std::fmod (std::max (0.f, place), size * 0.9f), to, 0.7f + 0.3f * rnd.uni(), 0.7f * rnd.bi())) g->ages = length;
+            }
+            const float push = 1 - d.clock; gate = 1 - am * (1 - push * push);
+        }
+        else if (mode >= Creak)                                                                               // every beat starts a slow passage over one creak, sigh, gate or sole
+        {
+            if (beat && mode == Soles) d.clock -= rnd.uni();                                                  // feet keep no time
+            if (beat && ! (mode == Sighs && d.scan[d.head ^ 1] >= 0)) { d.head ^= 1; const int h = d.head; d.clip[h] = pick (mode, rough(), -1, note); d.scan[h] = 0; d.pace[h] = (1 - 0.8f * slew) * (0.75f + 0.5f * rnd.uni()); d.from[h] = d.leap; }  // a sigh is never cut by the next one
+            length = 0.06f + 0.1f * slew; d.wait -= time; const float reach = 1 - 0.85f * am;
+            const auto fade = [&] (int h) { return mode == Sighs && am > 0 ? std::min (1.f, 2 * (1 - d.scan[h] / (reach * (float) kRecordings[d.clip[h]].length))) : 1.f; };   // a shortened sigh dies away too
+            for (int h = 0; h < 2; ++h)
+                if (d.scan[h] >= 0 && (d.scan[h] += time * (float) kRecordings[d.clip[h]].rate * d.pace[h]) > reach * (float) kRecordings[d.clip[h]].length) d.scan[h] = -1;
+            for (; d.wait <= 0; d.wait += length / 5 * (0.6f + 0.8f * rnd.uni()))
+                for (int h = 0; h < 2; ++h)
+                    if (d.scan[h] >= 0)
+                        if (auto* g = sow (d, d.clip[h], d.scan[h] + rnd.bi() * 0.008f * (float) kRecordings[d.clip[h]].rate, note + d.from[h] + rnd.bi() * 0.15f * drift, (0.7f + 0.3f * rnd.uni()) * fade (h), (h ? 0.45f : -0.45f) + 0.3f * rnd.bi())) g->ages = length;
+        }
+
+        // Long rings make room for quick strikes
+        const float ring = mode == Bell ? std::min (2.8f * std::pow (0.02f, am), 1.4f / hertz) : std::min (0.6f * std::pow (0.03f, am), 3 / hertz);
+        const float fall = std::exp (-1 / (sr * ring)), touch = 1 - std::exp (-1 / (sr * (0.0006f + 0.08f * smooth))), open = 1 - std::exp (-1 / (sr * (0.002f + 0.03f * smooth)));
+        float l[kTick] {}, r[kTick] {}; const float bent = std::exp2 ((mode == Voice ? 0.25f : 2) * d.bend);
+        for (auto& g : d.grains)
+        {
+            if (g.tape == nullptr) continue;
+            const float step = clamp (g.step * (g.struck ? std::exp2 (2 * fm * (1 - g.level)) : bent), 0.01f, 8), older = g.struck ? 0 : 1 / (g.ages * sr);
+            for (int s = 0; s < n; ++s)
+            {
+                const int k = (int) g.at; const float f = (float) (g.at - k), a = sample (*g.tape, k - 1), b = sample (*g.tape, k), c = sample (*g.tape, k + 1), e = sample (*g.tape, k + 2);
+                float y = b + 0.5f * f * (c - a + f * (2 * a - 5 * b + 4 * c - e + f * (3 * (b - c) + e - a)));
+                if (g.struck) { g.level *= fall; g.soft += touch * (g.level - g.soft); y *= g.soft; }
+                else { g.age += older; const float w = sine() (std::min (std::min (g.age, std::max (0.f, 1 - g.age)) / g.edge, 1.f) * 0.25f); y *= w * w; }
+                l[s] += y * g.left; r[s] += y * g.right; g.at += step;
+            }
+            if (g.at >= g.tape->length || (g.struck ? g.level < 0.003f : g.age >= 1)) g.tape = nullptr;
+        }
+        for (int s = 0; s < n; ++s) { d.sub += open * ((struck ? 1 : gate) - d.sub); const float y = d.sub * loud[mode]; L[s] += l[s] * y; R[s] += r[s] * y; }
     }
 
     // Two crude square oscillators: a clock that bends, chops and re-rolls a tone

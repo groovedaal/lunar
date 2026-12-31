@@ -47,7 +47,7 @@ public:
     // Plates held by MIDI, one bit each, so that the panel can light them
     virtual uint32_t getMidiPlates() const { return 0; }
 
-    // Two peaks, then the angle, light and level of the six drones: the same 20 numbers as display() in Web/engine.cpp
+    // Two peaks, then the angle, light and level of the six drones
     virtual std::array<float, 20> getDisplay() = 0;
 
     PanelState panel;
